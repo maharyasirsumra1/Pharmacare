@@ -1,10 +1,10 @@
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,updateProfile,signOut}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,updateProfile,signOut,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import{getFirestore,collection,addDoc,getDocs,doc,setDoc,updateDoc,deleteDoc,serverTimestamp,query,orderBy}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const app=initializeApp(window.PHARMACARE_FIREBASE_CONFIG),auth=getAuth(app),db=getFirestore(app);
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'Rs '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
-let user=null,cache={medicines:[],sales:[],payments:[],customers:[],suppliers:[]};
+let user=null,cache={medicines:[],sales:[],payments:[],customers:[],suppliers:[],purchases:[],inventoryMovements:[],activityLogs:[],teamMembers:[],settings:[]};
 let cacheLoaded=false,cacheAt=0,loadPromise=null;
 async function loadAll(force=false){
  if(loadPromise)return loadPromise;
@@ -157,11 +157,111 @@ function reports(){const byMethod={};cache.payments.forEach(p=>byMethod[p.method
  <div class="card">Total received<strong>${money(cache.payments.reduce((s,p)=>s+Number(p.amount||0),0))}</strong></div>
  <div class="card">Medicines<strong>${cache.medicines.length}</strong></div></section>
  <section class="form-card"><h2>Payment by method</h2><table><tbody>${Object.entries(byMethod).map(([m,v])=>`<tr><td>${esc(m)}</td><td>${money(v)}</td></tr>`).join('')||'<tr><td>No payment yet</td></tr>'}</tbody></table></section>`);}
+
+async function logActivity(action,details){try{const o={action,details,staff:user?.email||'',createdAt:serverTimestamp()};const r=await addDoc(collection(db,'activityLogs'),o);cache.activityLogs.unshift({id:r.id,...o,createdAt:new Date()});}catch(e){console.warn(e);}}
+const fmtDate=v=>{try{const d=v?.toDate?v.toDate():new Date(v);return isNaN(d)?'':d.toLocaleString('en-PK');}catch{return'';}};
+function inventory(){
+ shell('Inventory',`<section class="form-card"><h2>Adjust inventory</h2><form id="invForm" class="form-grid">
+ <p><label>Medicine</label><select name="medicine">${cache.medicines.map(m=>`<option value="${m.id}">${esc(m.name)} (qty ${esc(m.quantity)})</option>`).join('')}</select></p>
+ <p><label>Quantity change (+ or -)</label><input type="number" name="change" required></p>
+ <p><label>Batch number</label><input name="batch"></p>
+ <p><label>Expiry date (optional)</label><input type="date" name="expiry"></p>
+ <p><label>Reason</label><input name="reason" placeholder="Stock received / damaged / correction"></p>
+ <p><button class="button">Adjust inventory</button></p></form></section>
+ <section class="form-card"><h2>Current inventory</h2><p><label>Search inventory</label><input id="invSearch" placeholder="Medicine, SKU or batch…"></p>
+ <table><thead><tr><th>Medicine</th><th>SKU</th><th>Stock</th><th>Status</th></tr></thead><tbody id="invRows"></tbody></table></section>
+ <section class="form-card"><h2>Recent stock movements</h2><table><thead><tr><th>Date</th><th>Medicine</th><th>Change</th><th>Batch</th><th>Reason</th><th>Staff</th></tr></thead><tbody>
+ ${cache.inventoryMovements.map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.medicineName)}</td><td>${esc(r.change)}</td><td>${esc(r.batch)}</td><td>${esc(r.reason)}</td><td>${esc(r.staff)}</td></tr>`).join('')||'<tr><td colspan="6">No stock movement yet</td></tr>'}
+ </tbody></table></section>`);
+ const render=q=>{$('#invRows').innerHTML=cache.medicines.filter(m=>(m.name+' '+(m.sku||'')).toLowerCase().includes(q.toLowerCase())).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.sku)}</td><td>${esc(m.quantity)}</td><td>${Number(m.quantity)<=10?'Low stock':'In stock'}</td></tr>`).join('')||'<tr><td colspan="4">No medicine found</td></tr>';};
+ render('');$('#invSearch').oninput=e=>render(e.target.value);
+ $('#invForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),m=cache.medicines.find(x=>x.id===f.get('medicine'));if(!m)return alert('Add a medicine first');
+  const change=Number(f.get('change')),qty=Math.max(0,Number(m.quantity||0)+change);
+  await updateDoc(doc(db,'medicines',m.id),{quantity:qty});m.quantity=qty;
+  const o={medicineId:m.id,medicineName:m.name,change,batch:f.get('batch'),expiry:f.get('expiry'),reason:f.get('reason'),staff:user.email,createdAt:serverTimestamp()};
+  const r=await addDoc(collection(db,'inventoryMovements'),o);cache.inventoryMovements.unshift({id:r.id,...o,createdAt:new Date()});
+  logActivity('Inventory adjusted',m.name+' '+(change>0?'+':'')+change);inventory();};}
+function purchases(){
+ shell('Purchases',`<section class="form-card"><h2>Record purchase</h2><form id="purForm" class="form-grid">
+ <p><label>Supplier</label><select name="supplier">${cache.suppliers.map(s=>`<option>${esc(s.name)}</option>`).join('')||'<option value="">Add supplier first</option>'}</select></p>
+ <p><label>Medicine</label><select name="medicine">${cache.medicines.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></p>
+ <p><label>Quantity</label><input type="number" name="quantity" min="1" required></p>
+ <p><label>Unit cost</label><input type="number" step="0.01" name="unitCost" required></p>
+ <p><label>Batch no.</label><input name="batch"></p>
+ <p><label>Expiry</label><input type="date" name="expiry"></p>
+ <p><button class="button">Record purchase</button></p></form></section>
+ <section class="form-card"><h2>Recent purchases</h2><table><thead><tr><th>Date</th><th>Supplier</th><th>Medicine</th><th>Qty</th><th>Unit cost</th><th>Total</th><th>Recorded by</th></tr></thead><tbody>
+ ${cache.purchases.map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.supplier)}</td><td>${esc(r.medicineName)}</td><td>${esc(r.quantity)}</td><td>${money(r.unitCost)}</td><td>${money(r.total)}</td><td>${esc(r.recordedBy)}</td></tr>`).join('')||'<tr><td colspan="7">No purchase yet</td></tr>'}
+ </tbody></table></section>`);
+ $('#purForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),m=cache.medicines.find(x=>x.id===f.get('medicine'));if(!m)return alert('Add a medicine first');
+  const qty=Number(f.get('quantity')),cost=Number(f.get('unitCost'));
+  const o={supplier:f.get('supplier'),medicineId:m.id,medicineName:m.name,quantity:qty,unitCost:cost,total:qty*cost,batch:f.get('batch'),expiry:f.get('expiry'),recordedBy:user.email,createdAt:serverTimestamp()};
+  const r=await addDoc(collection(db,'purchases'),o);cache.purchases.unshift({id:r.id,...o,createdAt:new Date()});
+  const newQty=Number(m.quantity||0)+qty;await updateDoc(doc(db,'medicines',m.id),{quantity:newQty});m.quantity=newQty;
+  logActivity('Purchase recorded',m.name+' x'+qty+' from '+o.supplier);purchases();};}
+function notifications(){
+ const low=cache.medicines.filter(m=>Number(m.quantity)<=10);
+ const soon=cache.inventoryMovements.filter(r=>r.expiry&&new Date(r.expiry)<new Date(Date.now()+90*864e5));
+ shell('Notifications',`<section class="form-card"><h2>Low-stock alerts</h2>
+ ${low.map(m=>`<p><strong>${esc(m.name)}</strong> — only ${esc(m.quantity)} left in stock.</p>`).join('')||'<p>No low-stock alerts. You are all caught up.</p>'}</section>
+ <section class="form-card"><h2>Expiry alerts</h2>
+ ${soon.map(r=>`<p><strong>${esc(r.medicineName)}</strong> batch ${esc(r.batch)} expires ${esc(r.expiry)}.</p>`).join('')||'<p>No expiry alerts within 90 days.</p>'}</section>`);}
+function usersPage(){
+ shell('Team & access',`<section class="form-card"><h2>User management</h2><p>Build your trusted team. Team members sign up with their work email, then add them here with their access role.</p>
+ <form id="teamForm" class="form-grid">
+ <p><label>Full name</label><input name="name" required></p>
+ <p><label>Work email</label><input type="email" name="email" required></p>
+ <p><label>Access role</label><select name="role"><option>Admin</option><option>Pharmacist</option><option>Cashier</option><option>Manager</option></select></p>
+ <p><button class="button">Add team member</button></p></form></section>
+ <section class="form-card"><h2>Team members</h2><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
+ <tr><td>${esc(user.displayName||'You')}</td><td>${esc(user.email)}</td><td>Admin</td><td>Active</td><td></td></tr>
+ ${cache.teamMembers.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.role)}</td><td>Active</td><td><button data-del="${r.id}">Remove</button></td></tr>`).join('')}
+ </tbody></table></section>`);
+ document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await deleteDoc(doc(db,'teamMembers',b.dataset.del));cache.teamMembers=cache.teamMembers.filter(r=>r.id!==b.dataset.del);usersPage();});
+ $('#teamForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const err=emailError(f.get('email'));if(err)return alert(err);
+  const o={name:f.get('name'),email:String(f.get('email')).trim().toLowerCase(),role:f.get('role'),createdAt:serverTimestamp()};
+  const r=await addDoc(collection(db,'teamMembers'),o);cache.teamMembers.push({id:r.id,...o});logActivity('Team member added',o.email+' ('+o.role+')');usersPage();};}
+function settingsPage(){
+ const s=cache.settings.find(x=>x.id==='pharmacy')||{};
+ shell('Settings',`<section class="form-card"><h2>Pharmacy settings</h2><form id="setForm" class="form-grid">
+ <p><label>Pharmacy name</label><input name="pharmacyName" value="${esc(s.pharmacyName||'PharmaCare')}"></p>
+ <p><label>Address</label><input name="address" value="${esc(s.address||'')}"></p>
+ <p><label>Phone</label><input name="phone" value="${esc(s.phone||'')}"></p>
+ <p><label>Currency code</label><input name="currency" value="${esc(s.currency||'PKR')}"></p>
+ <p><label>Sales tax rate (%)</label><input type="number" step="0.01" name="taxRate" value="${esc(s.taxRate||0)}"></p>
+ <p><label>Receipt format</label><select name="receiptFormat"><option ${s.receiptFormat==='Thermal'?'selected':''}>Thermal</option><option ${s.receiptFormat==='A4'?'selected':''}>A4</option></select></p>
+ <p><label>Invoice footer</label><input name="invoiceFooter" value="${esc(s.invoiceFooter||'Thank you for your visit.')}"></p>
+ <p><button class="button">Save settings</button></p><p id="setMsg"></p></form></section>`);
+ $('#setForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),o={};
+  ['pharmacyName','address','phone','currency','taxRate','receiptFormat','invoiceFooter'].forEach(k=>o[k]=f.get(k));
+  await setDoc(doc(db,'settings','pharmacy'),{...o,updatedAt:serverTimestamp()},{merge:true});
+  cache.settings=[{id:'pharmacy',...o}];logActivity('Settings updated',o.pharmacyName);$('#setMsg').textContent='Settings saved.';};}
+function activityPage(){
+ shell('Activity log',`<section class="form-card"><table><thead><tr><th>Date and time</th><th>Action</th><th>Details</th><th>Staff member</th></tr></thead><tbody>
+ ${cache.activityLogs.map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.action)}</td><td>${esc(r.details)}</td><td>${esc(r.staff)}</td></tr>`).join('')||'<tr><td colspan="4">No activity yet</td></tr>'}
+ </tbody></table></section>`);}
+function changePasswordPage(){
+ shell('Change password',`<section class="form-card"><h2>Set a new password</h2><form id="pwForm">
+ <p><label>Current password</label><input type="password" name="current" required></p>
+ <p><label>New password</label><input type="password" name="next" required minlength="8"></p>
+ <p><label>Confirm new password</label><input type="password" name="confirm" required minlength="8"></p>
+ <p><button class="button">Change password</button></p><p id="pwMsg"></p></form></section>`);
+ $('#pwForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),msg=$('#pwMsg');
+  try{const err=passwordError(f.get('next'));if(err)throw new Error(err);
+   if(f.get('next')!==f.get('confirm'))throw new Error('New password and confirm password do not match.');
+   await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,f.get('current')));
+   await updatePassword(user,f.get('next'));logActivity('Password changed',user.email);
+   msg.textContent='Password changed successfully.';e.target.reset();
+  }catch(err){msg.textContent=friendlyAuthError(err);}};}
 function route(){const h=location.hash||'#/dashboard';
  if(!user){authPage(h==='#/register'?'register':'login');return;}
  if(h==='#/login'||h==='#/register')location.hash='#/dashboard';
  else if(h==='#/medicines')page(medicines);else if(h==='#/sales')page(sales);else if(h==='#/wallet')page(wallet);
  else if(h==='#/reports')page(reports);
+ else if(h==='#/inventory')page(inventory);else if(h==='#/purchases')page(purchases);
+ else if(h==='#/notifications')page(notifications);else if(h==='#/users')page(usersPage);
+ else if(h==='#/settings')page(settingsPage);else if(h==='#/activity')page(activityPage);
+ else if(h==='#/change-password')page(changePasswordPage);
  else if(h==='#/customers')page(()=>simpleList('customers','Customers',[{name:'name',label:'Name'},{name:'phone',label:'Phone'},{name:'email',label:'Email',type:'email'}]));
  else if(h==='#/suppliers')page(()=>simpleList('suppliers','Suppliers',[{name:'name',label:'Name'},{name:'contact',label:'Contact person'},{name:'phone',label:'Phone'}]));
  else page(dashboard);}
