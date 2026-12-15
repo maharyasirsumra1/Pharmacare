@@ -1,0 +1,14 @@
+{
+  "description": "PharmaCare email OTP backend for Vercel serverless (Brevo transactional email, zero dependencies)",
+  "engines": {
+    "node": "26.x"
+  },
+  "license": "UNLICENSED",
+  "name": "pharmacare-otp-backend",
+  "private": true,
+  "scripts": {
+    "start": "node local-server.js",
+    "test": "node --test test/otp.test.js test/vercel.test.js"
+  },
+  "version": "1.0.0"
+}
