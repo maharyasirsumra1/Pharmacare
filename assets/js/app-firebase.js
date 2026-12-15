@@ -5,7 +5,20 @@ const app=initializeApp(window.PHARMACARE_FIREBASE_CONFIG),auth=getAuth(app),db=
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'Rs '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
 let user=null,cache={medicines:[],sales:[],payments:[],customers:[],suppliers:[]};
-async function loadAll(){for(const k of Object.keys(cache)){try{const s=await getDocs(collection(db,k));cache[k]=s.docs.map(d=>({id:d.id,...d.data()}));}catch(e){cache[k]=[];console.warn(k,e);}}}
+let cacheLoaded=false,cacheAt=0,loadPromise=null;
+async function loadAll(force=false){
+ if(loadPromise)return loadPromise;
+ if(cacheLoaded&&!force)return;
+ loadPromise=(async()=>{await Promise.all(Object.keys(cache).map(async k=>{try{const s=await getDocs(collection(db,k));cache[k]=s.docs.map(d=>({id:d.id,...d.data()}));}catch(e){console.warn(k,e);}}));cacheLoaded=true;cacheAt=Date.now();})();
+ try{await loadPromise;}finally{loadPromise=null;}}
+// Instant navigation: render from cache immediately; fetch once, then
+// refresh in background only when data is older than 60s.
+function page(render){
+ if(cacheLoaded){render();
+  if(Date.now()-cacheAt>60000){const h=location.hash;loadAll(true).then(()=>{if(location.hash===h&&user)render();});}
+  return;}
+ $('#app').innerHTML='<section class="form-card"><p>Loading…</p></section>';
+ loadAll().then(()=>{if(user)render();});}
 
 // Strict validation: real e-mail only (no test/disposable), letters-only
 // names, Pakistani mobile 03XXXXXXXXX, strong password. Account creation
@@ -34,8 +47,18 @@ function passwordError(v){const p=String(v||'');
  if(!/[A-Za-z]/.test(p))return'Password must contain at least one letter.';
  if(!/\d/.test(p))return'Password must contain at least one number.';
  return null;}
+
+// Friendly messages only: raw Firebase errors/codes are never shown.
+function friendlyAuthError(err){
+ const code=String(err?.code||'').replace(/^auth\//,'');
+ const M={'email-already-in-use':'This email is already registered. Please sign in instead.','credential-already-in-use':'This email is already registered. Please sign in instead.','account-exists-with-different-credential':'An account already exists with this email using a different sign-in method. Please sign in instead.','wrong-password':'Wrong email or password. Please try again.','invalid-credential':'Wrong email or password. Please try again.','user-not-found':'No account found with this email. Please create an account first.','invalid-email':'Enter a valid email address, for example name@gmail.com.','missing-email':'Enter your email address.','weak-password':'Password is too weak. Use at least 8 characters with a letter and a number.','user-disabled':'This account has been disabled. Please contact support.','too-many-requests':'Too many attempts. Please wait a while and try again.','network-request-failed':'No internet connection. Check your connection and try again.','popup-closed-by-user':'Google sign-in was cancelled. Please try again.','cancelled-popup-request':'Google sign-in was cancelled. Please try again.','popup-blocked':'Your browser blocked the Google sign-in window. Allow popups for this site and try again.','unauthorized-domain':'Google sign-in is not allowed from this website address yet. Please use email sign-in for now.','operation-not-allowed':'This sign-in method is not switched on yet. Please contact support.','requires-recent-login':'For your safety, please sign in again to continue.','invalid-verification-code':'The code you entered is wrong. Please try again.','code-expired':'This code has expired. Please request a new code.'};
+ if(M[code])return M[code];
+ const m=String(err?.message||'');
+ if(err instanceof TypeError||/failed to fetch|network/i.test(m))return'Could not connect. Check your internet connection and try again.';
+ if(/firebase|auth\//i.test(m))return'Something went wrong. Please try again.';
+ return m||'Something went wrong. Please try again.';}
 const googleBtn=`<button type="button" class="button google-btn" id="googleBtn"><img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" alt=""> Continue with Google</button>`;
-async function google(){try{const r=await signInWithPopup(auth,new GoogleAuthProvider());await setDoc(doc(db,'users',r.user.uid),{email:r.user.email,name:r.user.displayName||'',provider:'google'},{merge:true});location.hash='#/dashboard';}catch(e){alert(e.message);}}
+async function google(){try{const r=await signInWithPopup(auth,new GoogleAuthProvider());await setDoc(doc(db,'users',r.user.uid),{email:r.user.email,name:r.user.displayName||'',provider:'google'},{merge:true});location.hash='#/dashboard';}catch(e){alert(friendlyAuthError(e));}}
 function authPage(mode){
  document.body.className='auth-body';$('#sidebar').hidden=true;$('#userMenu').hidden=true;
  const reg=mode==='register';
@@ -54,7 +77,7 @@ function authPage(mode){
    if(!reg){if(!f.get('password'))throw new Error('Enter your password.');await signInWithEmailAndPassword(auth,String(f.get('email')).trim().toLowerCase(),f.get('password'));}
    else{const err=nameError(f.get('first'),'first name')||nameError(f.get('second'),'second name')||mobileError(f.get('mobile'))||passwordError(f.get('password'));if(err)throw new Error(err);
     if(!otpToken){const r=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/send-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:String(f.get('email')).trim().toLowerCase()})});
-      const j=await r.json();if(!r.ok)throw new Error(j.error||'OTP send failed');otpToken=j.token;$('#otpRow').hidden=false;msg.textContent='OTP sent to your email (PharmaCare)';return;}
+      const j=await r.json();if(!r.ok)throw new Error(/firebase|auth\//i.test(j.error||'')?'Could not send the OTP. Please try again.':(j.error||'Could not send the OTP. Please try again.'));otpToken=j.token;$('#otpRow').hidden=false;msg.textContent='OTP sent to your email (PharmaCare)';return;}
     const v=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/verify-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:String(f.get('email')).trim().toLowerCase(),code:f.get('otp'),token:otpToken})});
     if(!v.ok)throw new Error('Invalid OTP');
     const r=await createUserWithEmailAndPassword(auth,String(f.get('email')).trim().toLowerCase(),f.get('password'));
@@ -62,21 +85,21 @@ function authPage(mode){
     await setDoc(doc(db,'users',r.user.uid),{firstName:f.get('first'),secondName:f.get('second'),mobile:f.get('mobile'),email:f.get('email'),provider:'email-otp',createdAt:serverTimestamp()});
    }
    location.hash='#/dashboard';
-  }catch(err){msg.textContent=err.message;}};
+  }catch(err){const c=String(err?.code||'');if(c.includes('email-already-in-use')||c.includes('credential-already-in-use')){msg.innerHTML='This email is already registered. <a href="#/login">Please sign in instead.</a>';}else msg.textContent=friendlyAuthError(err);}};
 }
 function shell(title,html){document.body.className='app-body';$('#sidebar').hidden=false;$('#userMenu').hidden=false;
  $('#userName').textContent=user.displayName||'PharmaCare user';$('#userEmail').textContent=user.email;
  document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active',a.hash===location.hash));
  $('#app').innerHTML=`<div class="page-heading"><h1>${title}</h1></div>${html}`;}
-async function dashboard(){await loadAll();const total=cache.payments.reduce((s,p)=>s+Number(p.amount||0),0);
+function dashboard(){const total=cache.payments.reduce((s,p)=>s+Number(p.amount||0),0);
  shell('Dashboard',`<section class="card-grid dashboard-stats">
  <article class="card stat-card"><div class="stat-content"><span>Medicines</span><strong>${cache.medicines.length}</strong></div></article>
  <article class="card stat-card"><div class="stat-content"><span>Sales</span><strong>${cache.sales.length}</strong></div></article>
  <article class="card stat-card"><div class="stat-content"><span>Customers</span><strong>${cache.customers.length}</strong></div></article>
  <article class="card stat-card"><div class="stat-content"><span>Total received</span><strong>${money(total)}</strong></div></article></section>
  ${cache.medicines.length?'':'<section class="form-card"><p>No medicines yet.</p><button class="button" id="seed">Add sample medicines</button></section>'}`);
- const seed=$('#seed');if(seed)seed.onclick=async()=>{for(const m of[{name:'Panadol Extra',sku:'PAN-001',unit:'tablet',unitPrice:5,quantity:500},{name:'Augmentin 625mg',sku:'AUG-625',unit:'tablet',unitPrice:35,quantity:200}])await addDoc(collection(db,'medicines'),{...m,createdAt:serverTimestamp()});dashboard();};}
-async function medicines(){await loadAll();
+ const seed=$('#seed');if(seed)seed.onclick=async()=>{for(const m of[{name:'Panadol Extra',sku:'PAN-001',unit:'tablet',unitPrice:5,quantity:500},{name:'Augmentin 625mg',sku:'AUG-625',unit:'tablet',unitPrice:35,quantity:200}]){const ref=await addDoc(collection(db,'medicines'),{...m,createdAt:serverTimestamp()});cache.medicines.push({id:ref.id,...m});}dashboard();};}
+function medicines(){
  shell('Medicines',`<section class="form-card"><h2>Add medicine</h2><form id="medForm" class="form-grid">
  <p><label>Name</label><input name="name" required></p><p><label>SKU</label><input name="sku"></p>
  <p><label>Unit price</label><input type="number" step="0.01" name="unitPrice" required></p><p><label>Quantity</label><input type="number" name="quantity" required></p>
@@ -84,10 +107,10 @@ async function medicines(){await loadAll();
  <section class="form-card"><p><label>Search medicine</label><input id="medSearch" list="medSuggestions" autocomplete="off" placeholder="Type medicine name…"><datalist id="medSuggestions">${cache.medicines.map(m=>`<option value="${esc(m.name)}">`).join('')}</datalist></p>
  <table><thead><tr><th>Name</th><th>SKU</th><th>Price</th><th>Qty</th><th></th></tr></thead><tbody id="medRows"></tbody></table></section>`);
  const render=q=>{$('#medRows').innerHTML=cache.medicines.filter(m=>m.name.toLowerCase().includes(q.toLowerCase())).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.sku)}</td><td>${money(m.unitPrice)}</td><td>${esc(m.quantity)}</td><td><button data-del="${m.id}">Delete</button></td></tr>`).join('')||'<tr><td colspan="5">No medicine found</td></tr>';
-  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await deleteDoc(doc(db,'medicines',b.dataset.del));medicines();});};
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await deleteDoc(doc(db,'medicines',b.dataset.del));cache.medicines=cache.medicines.filter(m=>m.id!==b.dataset.del);medicines();});};
  render('');$('#medSearch').oninput=e=>render(e.target.value);
- $('#medForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);await addDoc(collection(db,'medicines'),{name:f.get('name'),sku:f.get('sku'),unitPrice:Number(f.get('unitPrice')),quantity:Number(f.get('quantity')),createdAt:serverTimestamp()});medicines();};}
-async function sales(){await loadAll();let items=[];
+ $('#medForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const o={name:f.get('name'),sku:f.get('sku'),unitPrice:Number(f.get('unitPrice')),quantity:Number(f.get('quantity'))};const ref=await addDoc(collection(db,'medicines'),{...o,createdAt:serverTimestamp()});cache.medicines.push({id:ref.id,...o});medicines();};}
+function sales(){let items=[];
  shell('Sales & billing',`<section class="form-card pos-card"><form id="saleForm">
  <p><label>Customer name</label><input name="customer" value="Walk-in"></p>
  <p><label>Medicine</label><input id="saleMed" list="saleSuggestions" autocomplete="off" placeholder="Search medicine…"><datalist id="saleSuggestions">${cache.medicines.map(m=>`<option value="${esc(m.name)}">`).join('')}</datalist></p>
@@ -107,7 +130,7 @@ async function sales(){await loadAll();let items=[];
  $('#saleForm').onsubmit=async e=>{e.preventDefault();if(!items.length)return alert('Add at least one item');
   const f=new FormData(e.target),total=items.reduce((s,i)=>s+i.qty*i.unitPrice,0),method=f.get('method'),customer=f.get('customer');
   const sale=await addDoc(collection(db,'sales'),{customerName:customer,items,total,paymentMethod:method,createdBy:user.uid,createdAt:serverTimestamp()});
-  await addDoc(collection(db,'payments'),{saleId:sale.id,customerName:customer,method,amount:total,createdAt:serverTimestamp()});
+  const pay=await addDoc(collection(db,'payments'),{saleId:sale.id,customerName:customer,method,amount:total,createdAt:serverTimestamp()});cache.sales.unshift({id:sale.id,customerName:customer,items:[...items],total,paymentMethod:method});cache.payments.unshift({id:pay.id,saleId:sale.id,customerName:customer,method,amount:total});
   $('#billArea').innerHTML=`<section class="bill" id="billPrint"><h2 contenteditable="true">PharmaCare</h2>
    <p>Invoice: ${sale.id}<br>Customer: <span contenteditable="true">${esc(customer)}</span><br>Payment: <span contenteditable="true">${esc(method)}</span></p>
    <table><thead><tr><th>Medicine</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>
@@ -115,21 +138,21 @@ async function sales(){await loadAll();let items=[];
    </tbody></table><p><strong>Grand total: <span contenteditable="true">${money(total)}</span></strong></p>
    <p class="muted">Bill edit karke print kar sakte hain.</p></section><p><button class="button" onclick="window.print()">Print bill</button></p>`;
   items=[];draw();};}
-async function simpleList(kind,title,fields){await loadAll();
+function simpleList(kind,title,fields){
  shell(title,`<section class="form-card"><h2>Add ${title.slice(0,-1).toLowerCase()}</h2><form id="addForm" class="form-grid">
  ${fields.map(f=>`<p><label>${f.label}</label><input name="${f.name}" ${f.type?`type="${f.type}"`:''}></p>`).join('')}
  <p><button class="button">Add</button></p></form></section>
  <section class="form-card"><table><thead><tr>${fields.map(f=>`<th>${f.label}</th>`).join('')}</tr></thead><tbody>
  ${cache[kind].map(r=>`<tr>${fields.map(f=>`<td>${esc(r[f.name])}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${fields.length}">No record yet</td></tr>`}
  </tbody></table></section>`);
- $('#addForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),o={createdAt:serverTimestamp()};fields.forEach(x=>o[x.name]=f.get(x.name));await addDoc(collection(db,kind),o);simpleList(kind,title,fields);};}
-async function wallet(){await loadAll();const methods=['Cash','Card','Easypaisa','JazzCash'];
+ $('#addForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),o={createdAt:serverTimestamp()};fields.forEach(x=>o[x.name]=f.get(x.name));const ref=await addDoc(collection(db,kind),o);cache[kind].push({id:ref.id,...o});simpleList(kind,title,fields);};}
+function wallet(){const methods=['Cash','Card','Easypaisa','JazzCash'];
  shell('Wallet',`<section class="card-grid">${methods.map(m=>{const rows=cache.payments.filter(p=>p.method===m);
   return `<div class="card">${m}<strong>${money(rows.reduce((s,p)=>s+Number(p.amount||0),0))}</strong><small>${rows.length} payments</small></div>`;}).join('')}</section>
  <section class="form-card"><h2>Recent payments</h2><table><thead><tr><th>Customer</th><th>Method</th><th>Amount</th></tr></thead><tbody>
  ${cache.payments.map(p=>`<tr><td>${esc(p.customerName||'Walk-in')}</td><td>${esc(p.method)}</td><td>${money(p.amount)}</td></tr>`).join('')||'<tr><td colspan="3">No payment yet</td></tr>'}
  </tbody></table></section>`);}
-async function reports(){await loadAll();const byMethod={};cache.payments.forEach(p=>byMethod[p.method]=(byMethod[p.method]||0)+Number(p.amount||0));
+function reports(){const byMethod={};cache.payments.forEach(p=>byMethod[p.method]=(byMethod[p.method]||0)+Number(p.amount||0));
  shell('Reports',`<section class="card-grid"><div class="card">Total sales<strong>${cache.sales.length}</strong></div>
  <div class="card">Total received<strong>${money(cache.payments.reduce((s,p)=>s+Number(p.amount||0),0))}</strong></div>
  <div class="card">Medicines<strong>${cache.medicines.length}</strong></div></section>
@@ -137,11 +160,11 @@ async function reports(){await loadAll();const byMethod={};cache.payments.forEac
 function route(){const h=location.hash||'#/dashboard';
  if(!user){authPage(h==='#/register'?'register':'login');return;}
  if(h==='#/login'||h==='#/register')location.hash='#/dashboard';
- else if(h==='#/medicines')medicines();else if(h==='#/sales')sales();else if(h==='#/wallet')wallet();
- else if(h==='#/reports')reports();
- else if(h==='#/customers')simpleList('customers','Customers',[{name:'name',label:'Name'},{name:'phone',label:'Phone'},{name:'email',label:'Email',type:'email'}]);
- else if(h==='#/suppliers')simpleList('suppliers','Suppliers',[{name:'name',label:'Name'},{name:'contact',label:'Contact person'},{name:'phone',label:'Phone'}]);
- else dashboard();}
-$('#logoutBtn').onclick=async()=>{await signOut(auth);location.hash='#/login';};
+ else if(h==='#/medicines')page(medicines);else if(h==='#/sales')page(sales);else if(h==='#/wallet')page(wallet);
+ else if(h==='#/reports')page(reports);
+ else if(h==='#/customers')page(()=>simpleList('customers','Customers',[{name:'name',label:'Name'},{name:'phone',label:'Phone'},{name:'email',label:'Email',type:'email'}]));
+ else if(h==='#/suppliers')page(()=>simpleList('suppliers','Suppliers',[{name:'name',label:'Name'},{name:'contact',label:'Contact person'},{name:'phone',label:'Phone'}]));
+ else page(dashboard);}
+$('#logoutBtn').onclick=async()=>{cacheLoaded=false;cacheAt=0;Object.keys(cache).forEach(k=>cache[k]=[]);await signOut(auth);location.hash='#/login';};
 addEventListener('hashchange',route);
 onAuthStateChanged(auth,u=>{user=u;route();});
