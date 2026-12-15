@@ -49,7 +49,7 @@ if (isset($_GET['invoice'])) {
             Discount: <?= e(money($invoice['discount'])) ?><br>
             Tax (<?= e(number_format((float) $invoice['tax_rate'], 2)) ?>%): <?= e(money($invoice['tax_amount'])) ?><br>
             <strong>Amount paid: <?= e(money($invoice['total'])) ?></strong><br>
-            Payment: <?= e($invoice['payment_method'] ?? '—') ?></p>
+            Payment: <span contenteditable="true"><?= e($invoice['payment_method'] ?? '—') ?></span></p>
         <?php if ($footer = app_setting('invoice_footer', '')): ?><p class="invoice-footer"><?= e($footer) ?></p><?php endif; ?>
     </section>
     <?php
@@ -98,7 +98,7 @@ require __DIR__ . '/includes/header.php';
                 <?php endforeach; ?>
             </select></p>
             <p><label for="customer-name">Walk-in name (optional)</label><input id="customer-name" name="customer_name" maxlength="150"></p>
-            <p><label>Payment method</label><select name="payment_method"><option>Cash</option><option>Card</option><option>Mobile</option></select></p>
+            <p><label>Payment method</label><select name="payment_method"><option>Cash</option><option>Card</option><option>Easypaisa</option><option>JazzCash</option></select></p>
             <p><label for="sale-discount">Discount amount</label><input id="sale-discount" type="number" step="0.01" min="0" name="discount" value="0.00"></p>
         </div>
         <p><label for="medicine-search">Search medicine or scan barcode</label><input id="medicine-search" type="search" data-medicine-search autocomplete="off" placeholder="Type a medicine name or scan its barcode"></p>

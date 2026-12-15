@@ -267,11 +267,11 @@ require __DIR__ . '/includes/header.php';
         </div>
         <button type="submit"><?= $editMedicine ? 'Save changes' : 'Add medicine' ?></button>
         <?php if ($editMedicine): ?> <a class="button secondary" href="medicines.php">Cancel</a><?php endif; ?>
-    </form>
+    <datalist id="medicineSuggestions"></datalist></form><script>document.querySelector("input[list=medicineSuggestions]")?.addEventListener("input",async e=>{const q=e.target.value;if(q.length<2)return;const r=await fetch("medicine_search.php?q="+encodeURIComponent(q));const j=await r.json();document.getElementById("medicineSuggestions").innerHTML=j.map(n=>`<option value="${n}">`).join("");});</script>
 </section>
 <section class="panel">
     <form method="get" class="actions medicine-filters">
-        <input type="search" name="q" placeholder="Search name, generic, brand, barcode, or SKU" value="<?= e($search) ?>">
+        <input type="search" list="medicineSuggestions" autocomplete="off" name="q" placeholder="Search name, generic, brand, barcode, or SKU" value="<?= e($search) ?>">
         <select name="category_id" aria-label="Filter by category"><option value="0">All categories</option><?php foreach ($categories as $category): ?><option value="<?= (int) $category['id'] ?>" <?= $categoryFilter === (int) $category['id'] ? 'selected' : '' ?>><?= e($category['name']) ?></option><?php endforeach; ?></select>
         <button type="submit">Filter</button>
     </form>

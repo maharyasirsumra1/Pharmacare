@@ -82,6 +82,7 @@ $currentPage = basename($_SERVER['PHP_SELF']);
             <a href="users.php" class="<?= $currentPage === 'users.php' ? 'active' : '' ?>"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2m1-13a4 4 0 0 1 0 8m2 2a5 5 0 0 1 3 5"/></svg></span>Team &amp; access</a>
         <?php endif; ?>
         <?php if (in_array($user['role'], ['Admin', 'Manager'], true)): ?>
+            <a href="wallet.php" class="<?= $currentPage === 'wallet.php' ? 'active' : '' ?>"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16v12H4z"/><path d="M16 13h4"/></svg></span>Wallet</a>
             <a href="reports.php" class="<?= $currentPage === 'reports.php' ? 'active' : '' ?>"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7"/></svg></span>Reports</a>
             <a href="activity.php" class="<?= $currentPage === 'activity.php' ? 'active' : '' ?>"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span>Activity log</a>
         <?php endif; ?>

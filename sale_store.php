@@ -19,7 +19,7 @@ if (!is_array($medicineIds) || !is_array($quantities) || count($medicineIds) ===
     count($medicineIds) > 100 || count($medicineIds) !== count($quantities) ||
     ($customerIdInput !== '' && ($customerId === false || $customerId < 1)) ||
     $discount === false || $discount < 0 || strlen($customer) > 150 ||
-    !in_array($method, ['Cash', 'Card', 'Mobile'], true)) {
+    !in_array($method, ['Cash', 'Card', 'Easypaisa', 'JazzCash'], true)) {
     flash('error', 'Check the sale details and try again.');
     redirect('sales.php');
 }

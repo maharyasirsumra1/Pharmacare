@@ -53,7 +53,7 @@ require __DIR__ . '/includes/header.php';
                 <p><label for="email">Work email</label><input id="email" name="email" type="email" placeholder="name@pharmacy.com" required autocomplete="username"></p>
                 <p><label for="password">Password</label><input id="password" name="password" type="password" placeholder="Enter your password" required autocomplete="current-password"></p>
                 <button type="submit" class="auth-submit">Sign in <span aria-hidden="true">&rarr;</span></button>
-            </form>
+            </form><p>New here? <a href="register.php">Create account</a></p>
             <p class="auth-security"><span aria-hidden="true">●</span> Secure access for authorized pharmacy staff</p>
             <div class="auth-admin-note">Need an account? Ask your pharmacy administrator to set one up.</div>
         </div>
