@@ -6,6 +6,34 @@ const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>
 const money=n=>'Rs '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
 let user=null,cache={medicines:[],sales:[],payments:[],customers:[],suppliers:[]};
 async function loadAll(){for(const k of Object.keys(cache)){try{const s=await getDocs(collection(db,k));cache[k]=s.docs.map(d=>({id:d.id,...d.data()}));}catch(e){cache[k]=[];console.warn(k,e);}}}
+
+// Strict validation: real e-mail only (no test/disposable), letters-only
+// names, Pakistani mobile 03XXXXXXXXX, strong password. Account creation
+// additionally requires the e-mail OTP code, proving ownership.
+const BLOCKED_DOMAINS=new Set(['example.com','example.org','example.net','test.com','test.org','testing.com','fake.com','dummy.com','sample.com','invalid.com','mailinator.com','guerrillamail.com','guerrillamail.net','10minutemail.com','10minutemail.net','tempmail.com','temp-mail.org','throwaway.email','yopmail.com','getnada.com','nada.email','sharklasers.com','trashmail.com','dispostable.com','maildrop.cc','fakeinbox.com','mohmal.com','emailondeck.com','mintemail.com','mytemp.email','tempinbox.com','burnermail.io','inboxkitten.com']);
+function emailError(v){const e=String(v||'').trim().toLowerCase();
+ if(!e)return'Enter your email address.';
+ if(e.length>254||e.includes(' ')||e.includes('..')||!/^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(e))return'Enter a valid email address, for example name@gmail.com.';
+ const[local,domain]=e.split('@');
+ if(BLOCKED_DOMAINS.has(domain)||/\.(test|invalid|example|local)$/.test(domain)||['test','fake','demo','dummy','sample','asdf','abc'].includes(local))return'Use your real email address. Test or temporary emails are not accepted.';
+ return null;}
+function nameError(v,label){const n=String(v||'').trim();
+ if(!n)return'Enter your '+label+'.';
+ if(!/^[A-Za-z][A-Za-z '\-]*$/.test(n))return label[0].toUpperCase()+label.slice(1)+' can only contain letters.';
+ if(n.replace(/[^A-Za-z]/g,'').length<3)return'Enter your real '+label+'.';
+ if(['test','fake','demo','asdf','abc','xyz'].includes(n.toLowerCase()))return'Enter your real '+label+'.';
+ return null;}
+function mobileError(v){const d=String(v||'').replace(/[\s\-()]/g,'');
+ if(!d)return'Enter your mobile number.';
+ if(!/^(03\d{9}|\+923\d{9}|923\d{9})$/.test(d))return'Enter a valid Pakistani mobile number, for example 03XXXXXXXXX.';
+ return null;}
+function passwordError(v){const p=String(v||'');
+ if(!p)return'Enter a password.';
+ if(p.includes(' '))return'Password cannot contain spaces.';
+ if(p.length<8)return'Password must be at least 8 characters.';
+ if(!/[A-Za-z]/.test(p))return'Password must contain at least one letter.';
+ if(!/\d/.test(p))return'Password must contain at least one number.';
+ return null;}
 const googleBtn=`<button type="button" class="button google-btn" id="googleBtn"><img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" alt=""> Continue with Google</button>`;
 async function google(){try{const r=await signInWithPopup(auth,new GoogleAuthProvider());await setDoc(doc(db,'users',r.user.uid),{email:r.user.email,name:r.user.displayName||'',provider:'google'},{merge:true});location.hash='#/dashboard';}catch(e){alert(e.message);}}
 function authPage(mode){
@@ -13,22 +41,23 @@ function authPage(mode){
  const reg=mode==='register';
  $('#app').innerHTML=`<section class="auth-card"><h1>${reg?'Create account':'Welcome back'}</h1>
  <form id="authForm">${reg?`<p><label>First name</label><input name="first" required></p><p><label>Second name</label><input name="second" required></p>`:''}
- <p><label>Email</label><input type="email" name="email" required></p>
- ${reg?`<p><label>Mobile number</label><input type="tel" name="mobile" required></p>`:''}
- <p><label>Password</label><input type="password" name="password" required minlength="6"></p>
+ <p><label>Email</label><input type="email" name="email" required placeholder="name@gmail.com"></p>
+ ${reg?`<p><label>Mobile number</label><input type="tel" name="mobile" required placeholder="03XXXXXXXXX"></p>`:''}
+ <p><label>Password</label><input type="password" name="password" required minlength="8"></p>
  ${reg?`<p id="otpRow" hidden><label>Email OTP</label><input name="otp" inputmode="numeric" maxlength="6"></p>`:''}
  <button class="button auth-submit">${reg?'Create account':'Sign in'}</button>${googleBtn}
  <p id="msg" class="error"></p><p>${reg?'Already have an account? <a href="#/login">Sign in</a>':'New here? <a href="#/register">Create account</a>'}</p></form></section>`;
  $('#googleBtn').onclick=google;let otpToken='';
  $('#authForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),msg=$('#msg');
   try{
-   if(!reg){await signInWithEmailAndPassword(auth,f.get('email'),f.get('password'));}
-   else{
-    if(!otpToken){const r=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/send-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.get('email')})});
+   const eErr=emailError(f.get('email'));if(eErr)throw new Error(eErr);
+   if(!reg){if(!f.get('password'))throw new Error('Enter your password.');await signInWithEmailAndPassword(auth,String(f.get('email')).trim().toLowerCase(),f.get('password'));}
+   else{const err=nameError(f.get('first'),'first name')||nameError(f.get('second'),'second name')||mobileError(f.get('mobile'))||passwordError(f.get('password'));if(err)throw new Error(err);
+    if(!otpToken){const r=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/send-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:String(f.get('email')).trim().toLowerCase()})});
       const j=await r.json();if(!r.ok)throw new Error(j.error||'OTP send failed');otpToken=j.token;$('#otpRow').hidden=false;msg.textContent='OTP sent to your email (PharmaCare)';return;}
-    const v=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/verify-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:f.get('email'),code:f.get('otp'),token:otpToken})});
+    const v=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/verify-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:String(f.get('email')).trim().toLowerCase(),code:f.get('otp'),token:otpToken})});
     if(!v.ok)throw new Error('Invalid OTP');
-    const r=await createUserWithEmailAndPassword(auth,f.get('email'),f.get('password'));
+    const r=await createUserWithEmailAndPassword(auth,String(f.get('email')).trim().toLowerCase(),f.get('password'));
     await updateProfile(r.user,{displayName:f.get('first')+' '+f.get('second')});
     await setDoc(doc(db,'users',r.user.uid),{firstName:f.get('first'),secondName:f.get('second'),mobile:f.get('mobile'),email:f.get('email'),provider:'email-otp',createdAt:serverTimestamp()});
    }
