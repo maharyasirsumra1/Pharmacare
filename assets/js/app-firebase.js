@@ -1,5 +1,5 @@
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,updateProfile,signOut,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,updateProfile,signOut,updatePassword,reauthenticateWithCredential,EmailAuthProvider,sendPasswordResetEmail,setPersistence,browserLocalPersistence,browserSessionPersistence}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import{initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,addDoc,getDocs,getDocsFromCache,doc,setDoc,updateDoc,deleteDoc,serverTimestamp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 const app=initializeApp(window.PHARMACARE_FIREBASE_CONFIG),auth=getAuth(app);
 let db;try{db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});}catch(e){db=initializeFirestore(app,{});}
@@ -87,35 +87,86 @@ function friendlyAuthError(err){
  if(err instanceof TypeError||/failed to fetch|network/i.test(m))return'Could not connect. Check your internet connection and try again.';
  if(/firebase|auth\//i.test(m))return'Something went wrong. Please try again.';
  return m||'Something went wrong. Please try again.';}
-const googleBtn=`<button type="button" class="button google-btn" id="googleBtn"><img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" alt=""> Continue with Google</button>`;
+const googleBtn=`<button type="button" class="pauth-google" id="googleBtn"><img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" width="18" alt=""> Continue with Google</button>`;
 async function google(){try{const r=await signInWithPopup(auth,new GoogleAuthProvider());await setDoc(doc(db,'users',r.user.uid),{email:r.user.email,name:r.user.displayName||'',provider:'google'},{merge:true});location.hash='#/dashboard';}catch(e){alert(friendlyAuthError(e));}}
+const pauthLogo=`<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b9cf5"/><stop offset="1" stop-color="#12a9b0"/></linearGradient><linearGradient id="d" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7fe3f0"/><stop offset="1" stop-color="#19b3c4"/></linearGradient>
+ <symbol id="logo2" viewBox="0 0 110 96"><defs><filter id="bl" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter><linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cc4ff"/><stop offset=".55" stop-color="#2f8cf0"/><stop offset="1" stop-color="#0fa7ae"/></linearGradient><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cfe3ea"/></linearGradient><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9cec8f"/><stop offset="1" stop-color="#2ea055"/></linearGradient></defs><ellipse cx="62" cy="92" rx="30" ry="4" fill="#06424c" opacity=".3" filter="url(#bl)"/><g stroke="url(#d)" stroke-width="4.5" stroke-linecap="round" fill="none"><path d="M6 42h22M2 52h26M8 62h20"/></g><path d="M44 38V28a14 14 0 0 1 28 0v10" fill="none" stroke="#1c68c8" stroke-width="8" stroke-linecap="round"/><path d="M43 36V28a14 14 0 0 1 28 0v8" fill="none" stroke="#6cc4ff" stroke-width="2.5" stroke-linecap="round" opacity=".8"/><rect x="30" y="34" width="62" height="56" rx="17" fill="url(#e)"/><path d="M36 50a14 14 0 0 1 14-14h10c-9 10-12 30-9 48H47a17 17 0 0 1-11-8z" fill="#fff" opacity=".28"/><ellipse cx="46" cy="42" rx="6" ry="3" fill="#fff" opacity=".5" transform="rotate(-25 46 42)"/><path d="M34 80c4 8 10 10 20 10h24c8 0 12-4 14-10-10 5-20 6-30 6s-20-1-28-6z" fill="#0a8f9a" opacity=".35"/><circle cx="44" cy="40" r="3" fill="#fff"/><circle cx="72" cy="40" r="3" fill="#fff"/><g transform="rotate(-35 62 64)"><rect x="38" y="58" width="48" height="20" rx="10" fill="#06424c" opacity=".3" filter="url(#bl)"/><rect x="38" y="54" width="48" height="20" rx="10" fill="url(#f)"/><path d="M62 54h14a10 10 0 0 1 0 20H62z" fill="url(#g)"/><rect x="43" y="56.5" width="38" height="4" rx="2" fill="#fff" opacity=".75"/></g><path d="M74 86c10 0 15-7 14-17-10 1-15 8-14 17z" fill="url(#g)"/><path d="M76 84c3-5 6-9 10-12" stroke="#fff" stroke-opacity=".6" stroke-width="1.2" fill="none" stroke-linecap="round"/><path d="M100 12l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#7fe3f0"/><path d="M14 28l1.5 3.5 3.5 1.5-3.5 1.5L14 38l-1.5-3.500L9 33l3.500-1.500z" fill="#7fe3f0"/></symbol></defs></svg>`;
+const pauthBrand=`<aside class="pauth-brand"><div class="pauth-cap c1"></div><div class="pauth-cap c2"></div><div class="pauth-cap c3"></div>
+ <div class="pauth-logo-card"><svg class="pauth-logo" viewBox="0 0 110 96" aria-hidden="true"><use href="#logo2"/></svg><div class="pauth-wordmark">PharmaCare</div><div class="pauth-tagline"><span></span>Care Delivered<span></span></div></div>
+ <p>Your medicines, delivered fast and safely right to your door.</p>
+ <ul><li><b>✓</b>Genuine medicines</li><li><b>✓</b>Fast home delivery</li><li><b>✓</b>Secure &amp; private</li></ul></aside>`;
 function authPage(mode){
  document.body.className='auth-body';$('#sidebar').hidden=true;$('#userMenu').hidden=true;
  const reg=mode==='register';
- $('#app').innerHTML=`<section class="auth-card"><h1>${reg?'Create account':'Welcome back'}</h1>
- <form id="authForm">${reg?`<p><label>First name</label><input name="first" required></p><p><label>Second name</label><input name="second" required></p>`:''}
- <p><label>Email</label><input type="email" name="email" required placeholder="name@gmail.com"></p>
- ${reg?`<p><label>Mobile number</label><input type="tel" name="mobile" required placeholder="03XXXXXXXXX"></p>`:''}
- <p><label>Password</label><input type="password" name="password" required minlength="8"></p>
- ${reg?`<p id="otpRow" hidden><label>Email OTP</label><input name="otp" inputmode="numeric" maxlength="6"></p>`:''}
- <button class="button auth-submit">${reg?'Create account':'Sign in'}</button>${googleBtn}
- <p id="msg" class="error"></p><p>${reg?'Already have an account? <a href="#/login">Sign in</a>':'New here? <a href="#/register">Create account</a>'}</p></form></section>`;
- $('#googleBtn').onclick=google;let otpToken='';
- $('#authForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),msg=$('#msg');
+ const field=(label,inner)=>`<div class="pauth-field"><label>${label}</label><div class="pauth-in">${inner}</div></div>`;
+ const pw=(name)=>`<input type="password" name="${name}" required minlength="8" placeholder="••••••••" autocomplete="${reg?'new-password':'current-password'}"><button type="button" class="pauth-eye" aria-label="Show password"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
+ $('#app').innerHTML=`${pauthLogo}<main class="pauth-card">${pauthBrand}<section class="pauth-side">
+  <div class="pauth-tabs ${reg?'reg':''}"><i></i><a href="#/login" class="${reg?'':'on'}">Login</a><a href="#/register" class="${reg?'on':''}">Register</a></div>
+  <form id="authForm" novalidate>
+   <h1>${reg?'Create Account':'Welcome Back'}</h1>
+   <p class="pauth-sub">${reg?'Register to get your medicines delivered fast and safely':"Login to your account and let's deliver care to you"}</p>
+   ${reg?`<div class="pauth-grid">${field('First name','<input name="first" required autocomplete="given-name">')}${field('Second name','<input name="second" required autocomplete="family-name">')}
+   ${field('Email Address','<input type="email" name="email" required placeholder="name@gmail.com" autocomplete="email">')}${field('Mobile number','<input type="tel" name="mobile" required placeholder="03XXXXXXXXX" autocomplete="tel">')}
+   ${field('Password',pw('password'))}${field('Confirm Password',pw('confirm'))}</div>`
+   :`${field('Email Address','<input type="email" name="email" required placeholder="name@gmail.com" autocomplete="email">')}${field('Password',pw('password'))}
+   <div class="pauth-opts"><label class="pauth-chk"><input type="checkbox" name="remember" checked> Remember me</label><a href="#" id="forgotLink">Forgot Password?</a></div>`}
+   ${reg?`<div id="otpRow" class="pauth-otp" hidden>
+     <label for="otpInput">Email OTP</label>
+     <p class="pauth-otp-hint">We sent a 6-digit code to your email from <strong>PharmaCare</strong>. Enter it below to verify your account.</p>
+     <div class="pauth-in"><input id="otpInput" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="------"></div>
+     <p class="pauth-resend">Didn't get the code? <button type="button" id="resendOtp" disabled>Resend OTP</button> <span id="otpTimer"></span></p>
+    </div>
+    <label class="pauth-chk pauth-terms"><input type="checkbox" name="terms"> <span>I agree to the <a href="#" data-legal>Terms of Services</a> and <a href="#" data-legal>Privacy Policy</a></span></label>`:''}
+   <p id="msg" class="pauth-msg" role="alert"></p>
+   <button class="pauth-btn" id="authSubmit">${reg?'Register':'Login'}</button>
+   <div class="pauth-or">Or</div>
+   ${googleBtn}
+   <p class="pauth-foot">${reg?'I already have an account? <a href="#/login">Login</a>':"I don't have an account? <a href=\"#/register\">Register</a>"}</p>
+  </form></section></main>`;
+ document.querySelectorAll('.pauth-eye').forEach(b=>b.onclick=()=>{const i=b.previousElementSibling;i.type=i.type==='password'?'text':'password';b.setAttribute('aria-label',i.type==='password'?'Show password':'Hide password');i.focus();});
+ document.querySelectorAll('[data-legal]').forEach(a=>a.onclick=e=>e.preventDefault());
+ $('#googleBtn').onclick=google;let otpToken='',cooldown=null;
+ const msg=$('#msg'),submit=$('#authSubmit');
+ const showMsg=(t,ok)=>{msg.textContent=t;msg.classList.toggle('ok',!!ok);};
+ const startCooldown=()=>{let left=60;const btn=$('#resendOtp'),timer=$('#otpTimer');if(!btn)return;
+  clearInterval(cooldown);btn.disabled=true;
+  const tick=()=>{timer.textContent=left>0?`(${left}s)`:'';btn.disabled=left>0;if(left--<=0)clearInterval(cooldown);};tick();cooldown=setInterval(tick,1000);};
+ const sendOtp=async(email)=>{const r=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/send-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(/firebase|auth\//i.test(j.error||'')?'Could not send the OTP. Please try again.':(j.error||'Could not send the OTP. Please try again.'));
+  otpToken=j.token;$('#otpRow').hidden=false;submit.textContent='Verify OTP & Create Account';startCooldown();
+  showMsg('OTP sent to your email (PharmaCare). Please enter the 6-digit code.',true);$('#otpInput').focus();};
+ const forgot=$('#forgotLink');
+ if(forgot)forgot.onclick=async e=>{e.preventDefault();const email=document.querySelector('[name=email]').value.trim().toLowerCase();
+  const eErr=emailError(email);if(eErr){showMsg(eErr);return;}
+  try{await sendPasswordResetEmail(auth,email);showMsg('Password reset email sent. Please check your inbox.',true);}
+  catch(err){showMsg(friendlyAuthError(err));}};
+ const resend=$('#resendOtp');
+ if(resend)resend.onclick=async()=>{const email=document.querySelector('[name=email]').value.trim().toLowerCase();
+  try{resend.disabled=true;await sendOtp(email);}catch(err){showMsg(friendlyAuthError(err));resend.disabled=false;}};
+ $('#authForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);showMsg('');
+  submit.disabled=true;const orig=submit.textContent;
   try{
    const eErr=emailError(f.get('email'));if(eErr)throw new Error(eErr);
-   if(!reg){if(!f.get('password'))throw new Error('Enter your password.');await signInWithEmailAndPassword(auth,String(f.get('email')).trim().toLowerCase(),f.get('password'));}
+   const email=String(f.get('email')).trim().toLowerCase();
+   if(!reg){if(!f.get('password'))throw new Error('Enter your password.');
+    await setPersistence(auth,f.get('remember')?browserLocalPersistence:browserSessionPersistence).catch(()=>{});
+    submit.textContent='Logging in…';await signInWithEmailAndPassword(auth,email,f.get('password'));}
    else{const err=nameError(f.get('first'),'first name')||nameError(f.get('second'),'second name')||mobileError(f.get('mobile'))||passwordError(f.get('password'));if(err)throw new Error(err);
-    if(!otpToken){const r=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/send-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:String(f.get('email')).trim().toLowerCase()})});
-      const j=await r.json();if(!r.ok)throw new Error(/firebase|auth\//i.test(j.error||'')?'Could not send the OTP. Please try again.':(j.error||'Could not send the OTP. Please try again.'));otpToken=j.token;$('#otpRow').hidden=false;msg.textContent='OTP sent to your email (PharmaCare)';return;}
-    const v=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/verify-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:String(f.get('email')).trim().toLowerCase(),code:f.get('otp'),token:otpToken})});
-    if(!v.ok)throw new Error('Invalid OTP');
-    const r=await createUserWithEmailAndPassword(auth,String(f.get('email')).trim().toLowerCase(),f.get('password'));
+    if(f.get('password')!==f.get('confirm'))throw new Error('Passwords do not match.');
+    if(!f.get('terms'))throw new Error('Please accept the Terms of Services and Privacy Policy.');
+    if(!otpToken){submit.textContent='Sending OTP…';await sendOtp(email);return;}
+    const code=String(f.get('otp')||'').trim();
+    if(!/^\d{6}$/.test(code))throw new Error('Enter the 6-digit OTP sent to your email.');
+    submit.textContent='Verifying…';
+    const v=await fetch(window.PHARMACARE_OTP_BACKEND_URL+'/verify-email-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,code,token:otpToken})});
+    if(!v.ok)throw new Error('The OTP you entered is wrong or expired. Please try again or resend a new code.');
+    const r=await createUserWithEmailAndPassword(auth,email,f.get('password'));
     await updateProfile(r.user,{displayName:f.get('first')+' '+f.get('second')});
     await setDoc(doc(db,'users',r.user.uid),{firstName:f.get('first'),secondName:f.get('second'),mobile:f.get('mobile'),email:f.get('email'),provider:'email-otp',createdAt:serverTimestamp()});
    }
    location.hash='#/dashboard';
-  }catch(err){const c=String(err?.code||'');if(c.includes('email-already-in-use')||c.includes('credential-already-in-use')){msg.innerHTML='This email is already registered. <a href="#/login">Please sign in instead.</a>';}else msg.textContent=friendlyAuthError(err);}};
+  }catch(err){const c=String(err?.code||'');if(c.includes('email-already-in-use')||c.includes('credential-already-in-use')){msg.classList.remove('ok');msg.innerHTML='This email is already registered. <a href="#/login">Please sign in instead.</a>';}else showMsg(friendlyAuthError(err));}
+  finally{submit.disabled=false;submit.textContent=otpToken&&reg?'Verify OTP & Create Account':orig;}};
 }
 function shell(title,html){document.body.className='app-body';$('#sidebar').hidden=false;$('#userMenu').hidden=false;
  $('#userName').textContent=user.displayName||'PharmaCare user';$('#userEmail').textContent=user.email;

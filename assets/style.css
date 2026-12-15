@@ -804,3 +804,85 @@ body.app-body .navigation a.active { border-color: rgba(119,168,162,.15); }
 .line-items td{padding:.5rem .45rem}
 button:disabled{opacity:.6;cursor:wait}
 .navigation a{cursor:pointer}
+
+/* PharmaCare auth pages (login/register) — teal split design */
+body.auth-body{margin:0;min-height:100vh;font-family:Poppins,system-ui,sans-serif;color:#14232b;background:radial-gradient(900px 500px at 10% 0,#cfe8ea,transparent),linear-gradient(160deg,#e9f4f5,#cfe8ea);display:flex;align-items:center;justify-content:center;padding:20px;overflow-x:hidden}
+body.auth-body .topbar{display:none}
+body.auth-body .container{width:min(1020px,100%);min-height:0;margin:0;display:block}
+.pauth-card{width:100%;min-height:620px;display:grid;grid-template-columns:42% 58%;background:#fff;border-radius:30px;overflow:hidden;box-shadow:0 20px 30px -12px rgba(14,154,167,.3),0 60px 90px -30px rgba(10,60,70,.45)}
+.pauth-brand{position:relative;overflow:hidden;color:#fff;padding:36px 34px;display:flex;flex-direction:column;justify-content:center;background:radial-gradient(500px 300px at 20% 0,rgba(47,208,220,.35),transparent),linear-gradient(155deg,#12a9b6,#0a6270)}
+.pauth-logo-card{position:relative;z-index:2;background:#fff;border-radius:28px;padding:24px 30px 18px;text-align:center;width:max-content;max-width:100%;transform:rotate(-3deg);margin-bottom:8px;box-shadow:0 34px 44px -16px rgba(0,40,50,.65)}
+.pauth-logo{width:132px;height:115px;filter:drop-shadow(0 14px 10px rgba(20,120,170,.4));animation:pauth-float 5s ease-in-out infinite}
+.pauth-wordmark{font-family:"Playfair Display",Georgia,serif;font-weight:700;font-size:29px;color:#13939f;margin-top:2px}
+.pauth-tagline{display:flex;align-items:center;justify-content:center;gap:8px;font-size:11px;color:#6b7b84;letter-spacing:.6px;margin-top:3px}
+.pauth-tagline span{width:26px;height:1.5px;background:#9aa8af}
+.pauth-brand p{position:relative;z-index:2;font-size:15px;line-height:1.6;opacity:.92;margin:18px 0 20px;max-width:280px}
+.pauth-brand ul{position:relative;z-index:2;list-style:none;margin:0;padding:0;font-size:14px}
+.pauth-brand li{display:flex;gap:10px;align-items:center;margin:10px 0}
+.pauth-brand li b{width:24px;height:24px;flex:0 0 24px;border-radius:50%;background:rgba(255,255,255,.22);display:grid;place-items:center;font-size:12px}
+.pauth-cap{position:absolute;border-radius:40px;background:linear-gradient(135deg,#fff,#cfe9ec);box-shadow:0 24px 34px rgba(0,40,50,.4),inset 0 4px 8px rgba(255,255,255,.9);animation:pauth-float 7s ease-in-out infinite}
+.pauth-cap::after{content:"";position:absolute;right:0;top:0;bottom:0;width:50%;border-radius:0 40px 40px 0;background:linear-gradient(135deg,#9be59a,#2f9e57)}
+.pauth-cap.c1{width:150px;height:54px;right:-30px;top:40px;transform:rotate(-35deg);opacity:.9}
+.pauth-cap.c2{width:190px;height:68px;right:-60px;bottom:60px;transform:rotate(30deg);animation-delay:-3s;opacity:.85}
+.pauth-cap.c3{width:90px;height:34px;left:30px;bottom:26px;transform:rotate(-20deg);animation-delay:-5s;opacity:.8}
+@keyframes pauth-float{50%{translate:0 -14px}}
+.pauth-side{padding:38px 44px 34px;display:flex;flex-direction:column;justify-content:center;min-width:0}
+.pauth-tabs{position:relative;display:grid;grid-template-columns:1fr 1fr;background:#f1f4f6;border-radius:15px;padding:5px;margin-bottom:18px;box-shadow:inset 0 2px 4px rgba(0,0,0,.06)}
+.pauth-tabs i{position:absolute;top:5px;bottom:5px;left:5px;width:calc(50% - 5px);border-radius:11px;background:linear-gradient(135deg,#17b3c1,#0b7f8c);box-shadow:0 8px 14px -4px rgba(14,154,167,.6);transition:transform .3s}
+.pauth-tabs.reg i{transform:translateX(100%)}
+.pauth-tabs a{position:relative;z-index:1;display:block;text-align:center;padding:10px;font-weight:500;font-size:14px;color:#14232b;text-decoration:none;transition:color .3s}
+.pauth-tabs a.on{color:#fff}
+.pauth-side h1{font-family:"Playfair Display",Georgia,serif;font-size:28px;margin:0 0 2px;color:#14232b}
+.pauth-sub{color:#6b7b84;font-size:13px;margin:0 0 6px}
+.pauth-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.pauth-field label,.pauth-otp>label{display:block;font-size:12.5px;font-weight:500;margin:11px 0 5px;color:#14232b}
+.pauth-in{position:relative}
+.pauth-in input{width:100%;box-sizing:border-box;padding:12px 42px 12px 14px;border:1.5px solid transparent;border-radius:13px;background:#f1f4f6;color:#14232b;font:400 14px Poppins,system-ui,sans-serif;outline:0;box-shadow:inset 0 2px 4px rgba(0,0,0,.05);transition:.2s;min-height:0}
+.pauth-in input:focus{border-color:#0e9aa7;background:#fff;box-shadow:0 0 0 4px rgba(14,154,167,.15)}
+.pauth-in input::placeholder{color:#9aa8af}
+.pauth-eye{position:absolute;right:8px;top:50%;translate:0 -50%;border:0;background:none;padding:6px;cursor:pointer;color:#6b7b84;line-height:0;box-shadow:none}
+.pauth-eye:hover{background:none;transform:none}
+.pauth-opts{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:14px 0 4px;font-size:13px}
+.pauth-chk{display:flex;gap:8px;align-items:center;color:#6b7b84;font-size:12.5px;margin:0;cursor:pointer}
+.pauth-chk input{accent-color:#0e9aa7;width:16px;height:16px;flex:0 0 auto}
+.pauth-terms{margin:12px 0 2px}
+.pauth-side a{color:#0e9aa7;text-decoration:none;font-weight:500}
+.pauth-side a:hover{text-decoration:underline}
+.pauth-otp{margin-top:14px;padding:14px 16px;border:1.5px dashed rgba(14,154,167,.45);border-radius:16px;background:rgba(14,154,167,.06)}
+.pauth-otp>label{margin-top:0}
+.pauth-otp-hint{color:#6b7b84;font-size:12.5px;margin:0 0 10px;line-height:1.5}
+.pauth-otp .pauth-in input{text-align:center;font-size:20px;font-weight:600;letter-spacing:10px;padding:12px 14px;background:#fff}
+.pauth-resend{color:#6b7b84;font-size:12.5px;margin:10px 0 0}
+.pauth-resend button{border:0;background:none;padding:0;color:#0e9aa7;font:600 12.5px Poppins,sans-serif;cursor:pointer;box-shadow:none}
+.pauth-resend button:hover{background:none;transform:none;text-decoration:underline}
+.pauth-resend button:disabled{color:#9aa8af;cursor:default;text-decoration:none}
+.pauth-msg{color:#d6455d;font-size:12.5px;min-height:16px;margin:10px 0 6px;line-height:1.5}
+.pauth-msg.ok{color:#1e7d4f}
+.pauth-btn{width:100%;border:0;padding:13px;border-radius:13px;font:600 15px Poppins,sans-serif;color:#fff;cursor:pointer;background:linear-gradient(135deg,#17b3c1,#0b7f8c);box-shadow:0 14px 22px -8px rgba(14,154,167,.7),inset 0 2px 3px rgba(255,255,255,.35);transition:.2s}
+.pauth-btn:hover{background:linear-gradient(135deg,#17b3c1,#0b7f8c);transform:translateY(-2px)}
+.pauth-btn:disabled{opacity:.65;cursor:wait;transform:none}
+.pauth-or{display:flex;align-items:center;gap:12px;color:#6b7b84;font-size:12px;margin:14px 0}
+.pauth-or::before,.pauth-or::after{content:"";flex:1;height:1px;background:#e1e7ea}
+.pauth-google{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:11px;border-radius:13px;border:1px solid #e1e7ea;background:#fff;color:#14232b;font:500 14px Poppins,sans-serif;cursor:pointer;box-shadow:0 8px 14px -8px rgba(0,0,0,.25);transition:.2s}
+.pauth-google:hover{background:#fff;transform:translateY(-2px)}
+.pauth-foot{text-align:center;font-size:13px;margin:14px 0 0;color:#14232b}
+@media(max-width:860px){
+ body.auth-body{padding:12px;align-items:flex-start}
+ .pauth-card{grid-template-columns:1fr;min-height:0;border-radius:24px}
+ .pauth-brand{padding:22px 20px 18px;align-items:center;text-align:center}
+ .pauth-logo-card{transform:rotate(-2deg);padding:14px 22px 10px;margin:0}
+ .pauth-logo{width:84px;height:73px}
+ .pauth-wordmark{font-size:22px}
+ .pauth-brand p,.pauth-brand ul{display:none}
+ .pauth-cap.c1{width:100px;height:36px;top:18px;right:-24px}
+ .pauth-cap.c2{width:110px;height:40px;bottom:14px;right:-34px}
+ .pauth-cap.c3{width:64px;height:24px;left:14px;bottom:16px}
+ .pauth-side{padding:24px 22px 28px}
+}
+@media(max-width:480px){
+ .pauth-grid{grid-template-columns:1fr}
+ .pauth-side{padding:20px 16px 24px}
+ .pauth-side h1{font-size:25px}
+ .pauth-opts{flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce){.pauth-cap,.pauth-logo{animation:none}}
