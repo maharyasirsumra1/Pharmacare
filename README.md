@@ -66,3 +66,8 @@ This project deploys as a PHP/Apache container using Vercel's Container runtime.
 Do not commit database credentials. Vercel container files are temporary: uploaded pharmacy logos and medicine images are not durable across instance replacement. Use external object storage before relying on uploaded files in production.
 
 Vercel's Container runtime is currently in beta. The container serves PHP on port 80; remove any custom `PORT` environment variable unless the Apache listener is changed to match it. The hosted database must allow connections from Vercel.
+
+## Firebase version (current)
+PharmaCare now runs as a static web app on Firebase Auth + Firestore. PHP/MySQL removed.
+Deploy: Vercel import this repo (root ./, preset Other). OTP backend: deploy `otp-backend/` as a second Vercel project with Brevo env vars, sender name PharmaCare.
+Firestore rules: publish `firestore.rules`. Add the Vercel domain in Firebase Authentication > Settings > Authorized domains for Google sign-in.
