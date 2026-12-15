@@ -792,3 +792,6 @@ body.app-body .pos-card { max-width: none; margin: 0 0 1rem; padding: clamp(1rem
 body.app-body .sidebar { background: linear-gradient(180deg, #1d2c43, #17243b 48%, #141f31); }
 body.app-body .navigation a { border: 1px solid transparent; transition: background .16s ease, border-color .16s ease; }
 body.app-body .navigation a.active { border-color: rgba(119,168,162,.15); }
+
+.auth-card form button{margin-top:.65rem}
+.auth-card .google-btn{margin-top:.85rem;display:flex;align-items:center;justify-content:center;gap:.6rem;width:100%}
