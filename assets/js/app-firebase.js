@@ -1,24 +1,54 @@
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,GoogleAuthProvider,signInWithPopup,updateProfile,signOut,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import{getFirestore,collection,addDoc,getDocs,doc,setDoc,updateDoc,deleteDoc,serverTimestamp,query,orderBy}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-const app=initializeApp(window.PHARMACARE_FIREBASE_CONFIG),auth=getAuth(app),db=getFirestore(app);
+import{initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,addDoc,getDocs,getDocsFromCache,doc,setDoc,updateDoc,deleteDoc,serverTimestamp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+const app=initializeApp(window.PHARMACARE_FIREBASE_CONFIG),auth=getAuth(app);
+let db;try{db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});}catch(e){db=initializeFirestore(app,{});}
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'Rs '+Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
 let user=null,cache={medicines:[],sales:[],payments:[],customers:[],suppliers:[],purchases:[],inventoryMovements:[],activityLogs:[],teamMembers:[],settings:[]};
 let cacheLoaded=false,cacheAt=0,loadPromise=null;
+const COLLECTIONS=Object.keys(cache);
+async function fetchCollections(fromCacheOnly){
+ await Promise.all(COLLECTIONS.map(async k=>{try{const s=fromCacheOnly?await getDocsFromCache(collection(db,k)):await getDocs(collection(db,k));cache[k]=s.docs.map(d=>({id:d.id,...d.data()}));}catch(e){if(!fromCacheOnly)console.warn(k,e);}}));}
 async function loadAll(force=false){
  if(loadPromise)return loadPromise;
  if(cacheLoaded&&!force)return;
- loadPromise=(async()=>{await Promise.all(Object.keys(cache).map(async k=>{try{const s=await getDocs(collection(db,k));cache[k]=s.docs.map(d=>({id:d.id,...d.data()}));}catch(e){console.warn(k,e);}}));cacheLoaded=true;cacheAt=Date.now();})();
+ loadPromise=(async()=>{
+  // 1) Instant: show whatever Firestore has cached on this device.
+  if(!cacheLoaded){await fetchCollections(true);
+   if(COLLECTIONS.some(k=>cache[k].length)){cacheLoaded=true;cacheAt=0;}}
+  // 2) Fresh data from server in background.
+  await fetchCollections(false);cacheLoaded=true;cacheAt=Date.now();})();
  try{await loadPromise;}finally{loadPromise=null;}}
-// Instant navigation: render from cache immediately; fetch once, then
-// refresh in background only when data is older than 60s.
+// Instant navigation: render from cache immediately on click. Background
+// refresh only when data is older than 5 minutes, and never while the user
+// is typing/filling a form (that used to wipe the manufactured date).
+const userBusy=()=>{const a=document.activeElement;return a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.closest('#app');};
 function page(render){
+ const h=location.hash;
  if(cacheLoaded){render();
-  if(Date.now()-cacheAt>60000){const h=location.hash;loadAll(true).then(()=>{if(location.hash===h&&user)render();});}
+  if(Date.now()-cacheAt>300000&&!userBusy())loadAll(true).then(()=>{if(location.hash===h&&user&&!userBusy())render();});
   return;}
- $('#app').innerHTML='<section class="form-card"><p>Loading…</p></section>';
- loadAll().then(()=>{if(user)render();});}
+ // First load only: show the page shell instantly, fill in when data lands.
+ document.body.className='app-body';$('#sidebar').hidden=false;$('#userMenu').hidden=false;
+ document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('active',a.hash===h));
+ $('#app').innerHTML='<section class="form-card"><p>Loading your pharmacy data…</p></section>';
+ loadAll().then(()=>{if(user&&location.hash===h)render();});}
+const debounce=(fn,ms=120)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms);};}
+// Date helpers: local dates (no UTC shift), friendly validation.
+const isoLocal=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
+const todayISO=()=>isoLocal(new Date());
+function datePairError(mfg,exp){
+ if(mfg&&!/^\d{4}-\d{2}-\d{2}$/.test(mfg))return'Enter a valid manufacturing date.';
+ if(exp&&!/^\d{4}-\d{2}-\d{2}$/.test(exp))return'Enter a valid expiry date.';
+ if(mfg&&mfg>todayISO())return'Manufacturing date cannot be in the future.';
+ if(mfg&&exp&&exp<=mfg)return'Expiry date must be after the manufacturing date.';
+ return null;}
+// Link a manufactured/expiry pair so the picker itself prevents wrong dates.
+function linkDates(mfgEl,expEl){
+ if(!mfgEl||!expEl)return;
+ const sync=()=>{mfgEl.max=expEl.value||todayISO();expEl.min=mfgEl.value||'';};
+ mfgEl.addEventListener('input',sync);expEl.addEventListener('input',sync);sync();}
 
 // Strict validation: real e-mail only (no test/disposable), letters-only
 // names, Pakistani mobile 03XXXXXXXXX, strong password. Account creation
@@ -132,8 +162,8 @@ function medicines(editId=''){
  <p><label>Low-stock threshold</label><input type="number" min="0" name="lowStockThreshold" required value="${esc(e.lowStockThreshold??10)}"></p>
  ${editId?`<p><label>Stock units</label><input value="${esc(e.quantity)}" readonly></p><p><label>Earliest batch expiry</label><input value="${esc(e.expiryDate||'Not set')}" readonly></p>`:`<p><label>Initial stock units</label><input type="number" min="0" name="quantity" value="0"></p>
  <p><label>Initial batch number</label><input name="batchNumber"></p>
- <p><label>Manufacturing date</label><input type="date" name="manufacturingDate"></p>
- <p><label>Expiry date</label><input type="date" name="expiryDate"></p>`}
+ <p><label>Manufacturing date (optional)</label><input type="date" name="manufacturingDate" id="medMfg" max="${todayISO()}" value="${todayISO()}"></p>
+ <p><label>Expiry date (optional)</label><input type="date" name="expiryDate" id="medExp"></p>`}
  <p><button class="button">${editId?'Save medicine':'Add medicine'}</button> ${editId?'<button type="button" id="cancelEdit">Cancel</button>':''}</p><p id="medMsg" class="error"></p></form></section>
  <section class="form-card"><p><label>Search name, generic, brand, barcode, or SKU</label><input id="medSearch" list="medSuggestions" autocomplete="off"><datalist id="medSuggestions">${cache.medicines.map(m=>`<option value="${esc(m.name)}">`).join('')}</datalist></p>
  <p><label>Category filter</label><select id="catFilter"><option value="">All categories</option>${cats.map(c=>`<option>${c}</option>`).join('')}</select></p>
@@ -141,16 +171,18 @@ function medicines(editId=''){
  const render=()=>{const q=$('#medSearch').value.toLowerCase(),cat=$('#catFilter').value;
   $('#medRows').innerHTML=cache.medicines.filter(m=>(!cat||m.category===cat)&&[m.name,m.genericName,m.brandName,m.barcode,m.sku].join(' ').toLowerCase().includes(q)).map(m=>{const b=batchesOf(m)[0]||{};return `<tr><td>${m.imageData?`<img src="${m.imageData}" width="36"> `:''}${esc(m.name)}<br><small>${esc(m.genericName||'')} ${esc(m.brandName||'')}</small></td><td>${esc(m.category||'Uncategorized')}</td><td>${esc(m.sku)}<br>${esc(m.barcode||'')}</td><td>${money(m.purchasePrice)}</td><td>${money(m.unitPrice)}</td><td>${money(Number(m.unitPrice||0)-Number(m.purchasePrice||0))}</td><td>${esc(m.quantity)} ${esc(m.unit||'')}</td><td>${m.isActive===false?'Inactive':Number(m.quantity)<=Number(m.lowStockThreshold??10)?'Low stock':'In stock'}</td><td>${esc(b.batchNumber||m.batchNumber||'')}</td><td>${esc(b.manufacturingDate||m.manufacturingDate||'')}</td><td>${esc(b.expiryDate||m.expiryDate||'')}</td><td><button data-edit="${m.id}">Edit</button> <button data-deact="${m.id}">${m.isActive===false?'Activate':'Deactivate'}</button> <button data-del="${m.id}">Delete</button></td></tr>`;}).join('')||'<tr><td colspan="12">No medicine found</td></tr>';
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>medicines(b.dataset.edit));
-  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await deleteDoc(doc(db,'medicines',b.dataset.del));cache.medicines=cache.medicines.filter(m=>m.id!==b.dataset.del);medicines();});
-  document.querySelectorAll('[data-deact]').forEach(b=>b.onclick=async()=>{const m=cache.medicines.find(x=>x.id===b.dataset.deact);m.isActive=m.isActive===false;await updateDoc(doc(db,'medicines',m.id),{isActive:m.isActive});medicines();});};
- render();$('#medSearch').oninput=render;$('#catFilter').onchange=render;
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const gone=cache.medicines.find(m=>m.id===b.dataset.del);cache.medicines=cache.medicines.filter(m=>m.id!==b.dataset.del);render();deleteDoc(doc(db,'medicines',b.dataset.del)).catch(()=>{cache.medicines.push(gone);render();alert('Could not delete. Check your connection and try again.');});});
+  document.querySelectorAll('[data-deact]').forEach(b=>b.onclick=()=>{const m=cache.medicines.find(x=>x.id===b.dataset.deact);m.isActive=m.isActive===false;render();updateDoc(doc(db,'medicines',m.id),{isActive:m.isActive}).catch(()=>{m.isActive=!m.isActive;render();});});};
+ render();$('#medSearch').oninput=debounce(render);$('#catFilter').onchange=render;
  const ce=$('#cancelEdit');if(ce)ce.onclick=()=>medicines();
+ linkDates($('#medMfg'),$('#medExp'));
  $('#medForm').onsubmit=async ev=>{ev.preventDefault();const f=new FormData(ev.target);
   try{const o={name:f.get('name'),genericName:f.get('genericName'),brandName:f.get('brandName'),category:f.get('category'),sku:f.get('sku')||('MED-'+Date.now().toString(36).toUpperCase()),barcode:f.get('barcode'),description:f.get('description'),unit:f.get('unit'),purchasePrice:Number(f.get('purchasePrice')),unitPrice:Number(f.get('unitPrice')),lowStockThreshold:Number(f.get('lowStockThreshold'))};
   if(cache.medicines.some(m=>m.id!==editId&&((o.barcode&&m.barcode===o.barcode)||m.sku===o.sku)))throw new Error('SKU or barcode already exists.');
   const img=await imageData(f.get('image'),3);if(img)o.imageData=img;
   if(editId){await updateDoc(doc(db,'medicines',editId),o);Object.assign(e,o);logActivity('Medicine updated',o.name);}
-  else{o.quantity=Number(f.get('quantity')||0);o.batchNumber=f.get('batchNumber');o.manufacturingDate=f.get('manufacturingDate');o.expiryDate=f.get('expiryDate');o.isActive=true;
+  else{const dErr=datePairError(f.get('manufacturingDate'),f.get('expiryDate'));if(dErr)throw new Error(dErr);
+   o.quantity=Number(f.get('quantity')||0);o.batchNumber=f.get('batchNumber');o.manufacturingDate=f.get('manufacturingDate');o.expiryDate=f.get('expiryDate');o.isActive=true;
    o.batches=[{batchNumber:o.batchNumber,manufacturingDate:o.manufacturingDate,expiryDate:o.expiryDate,unitCost:o.purchasePrice,quantity:o.quantity}];
    const ref=await addDoc(collection(db,'medicines'),{...o,createdAt:serverTimestamp()});cache.medicines.push({id:ref.id,...o});logActivity('Medicine added',o.name);}
   medicines();}catch(err){$('#medMsg').textContent=err.message;}};}
@@ -167,12 +199,12 @@ function sales(){let items=[];const st=settingsObj(),taxRate=Number(st.taxRate||
  <p>Subtotal: <span id="subTotal">${money(0)}</span><br>Tax (${taxRate}%): <span id="taxAmt">${money(0)}</span><br><strong>Total: <span id="saleTotal">${money(0)}</span></strong></p>
  <p><button class="button">Complete sale</button></p></form></section><div id="billArea"></div>
  <section class="form-card"><h2>Recent sales</h2><table><thead><tr><th>Invoice</th><th>Customer</th><th>Cashier</th><th>Date</th><th>Discount</th><th>Tax</th><th>Profit</th><th>Method</th><th>Total</th></tr></thead><tbody>
- ${cache.sales.map(s=>`<tr><td>${esc(String(s.id).slice(0,8))}</td><td>${esc(s.customerName)}</td><td>${esc(s.cashier||'')}</td><td>${fmtDate(s.createdAt)}</td><td>${money(s.discount)}</td><td>${money(s.taxAmount)}</td><td>${money(saleProfit(s))}</td><td>${esc(s.paymentMethod)}</td><td>${money(s.total)}</td></tr>`).join('')||'<tr><td colspan="9">No sale yet</td></tr>'}</tbody></table></section>`);
+ ${cache.sales.slice(0,100).map(s=>`<tr><td>${esc(String(s.id).slice(0,8))}</td><td>${esc(s.customerName)}</td><td>${esc(s.cashier||'')}</td><td>${fmtDate(s.createdAt)}</td><td>${money(s.discount)}</td><td>${money(s.taxAmount)}</td><td>${money(saleProfit(s))}</td><td>${esc(s.paymentMethod)}</td><td>${money(s.total)}</td></tr>`).join('')||'<tr><td colspan="9">No sale yet</td></tr>'}</tbody></table></section>`);
  const totals=()=>{const sub=items.reduce((a,i)=>a+i.qty*i.unitPrice,0),disc=Math.min(sub,Number($('#discount').value||0)),tax=(sub-disc)*taxRate/100;return{sub,disc,tax,total:sub-disc+tax};};
  const draw=()=>{const t=totals();$('#items').innerHTML=items.length?`<table><thead><tr><th>Medicine</th><th>Quantity</th><th>Unit price</th><th>Line total</th><th></th></tr></thead><tbody>${items.map((i,x)=>`<tr><td>${esc(i.name)}</td><td>${i.qty}</td><td>${money(i.unitPrice)}</td><td>${money(i.qty*i.unitPrice)}</td><td><button type="button" data-x="${x}">Remove</button></td></tr>`).join('')}</tbody></table>`:'';
   $('#subTotal').textContent=money(t.sub);$('#taxAmt').textContent=money(t.tax);$('#saleTotal').textContent=money(t.total);
   document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{items.splice(b.dataset.x,1);draw();});};
- $('#discount').oninput=draw;
+ $('#discount').oninput=debounce(draw,60);
  $('#addItem').onclick=()=>{const v=$('#saleMed').value,m=cache.medicines.find(x=>x.isActive!==false&&(x.name===v||x.barcode===v));if(!m)return alert('Select medicine from suggestions');
   const qty=Number($('#saleQty').value);if(qty>Number(m.quantity))return alert('Only '+m.quantity+' in stock');
   items.push({medicineId:m.id,name:m.name,qty,unitPrice:Number(m.unitPrice),unitCost:Number(m.purchasePrice||0)});draw();};
@@ -181,8 +213,10 @@ function sales(){let items=[];const st=settingsObj(),taxRate=Number(st.taxRate||
   const saleObj={customerId:f.get('customerId')||'',customerName:customer,items,subtotal:t.sub,discount:t.disc,taxRate,taxAmount:t.tax,total:t.total,paymentMethod:method,cashier:user.displayName||user.email,createdBy:user.uid,createdAt:serverTimestamp()};
   const sale=await addDoc(collection(db,'sales'),saleObj);
   const pay=await addDoc(collection(db,'payments'),{saleId:sale.id,customerName:customer,method,amount:t.total,createdAt:serverTimestamp()});
-  for(const i of items){const m=cache.medicines.find(x=>x.id===i.medicineId);if(m){m.quantity=Math.max(0,Number(m.quantity)-i.qty);await updateDoc(doc(db,'medicines',m.id),{quantity:m.quantity});
-   const mv={medicineId:m.id,medicineName:m.name,change:-i.qty,type:'sale',batch:'',reason:'Sale '+sale.id.slice(0,8),reference:'sale:'+sale.id,staff:user.email,createdAt:serverTimestamp()};const r=await addDoc(collection(db,'inventoryMovements'),mv);cache.inventoryMovements.unshift({id:r.id,...mv,createdAt:new Date()});}}
+  await Promise.all(items.map(async i=>{const m=cache.medicines.find(x=>x.id===i.medicineId);if(!m)return;m.quantity=Math.max(0,Number(m.quantity)-i.qty);
+   const mv={medicineId:m.id,medicineName:m.name,change:-i.qty,type:'sale',batch:'',reason:'Sale '+sale.id.slice(0,8),reference:'sale:'+sale.id,staff:user.email,createdAt:serverTimestamp()};
+   const[,r]=await Promise.all([updateDoc(doc(db,'medicines',m.id),{quantity:m.quantity}),addDoc(collection(db,'inventoryMovements'),mv)]);
+   cache.inventoryMovements.unshift({id:r.id,...mv,createdAt:new Date()});}));
   cache.sales.unshift({id:sale.id,...saleObj,createdAt:new Date()});cache.payments.unshift({id:pay.id,saleId:sale.id,customerName:customer,method,amount:t.total});
   logActivity('Sale completed',customer+' '+money(t.total));
   $('#billArea').innerHTML=`<section class="bill" id="billPrint">${st.logoData?`<img src="${st.logoData}" width="70">`:''}<h2 contenteditable="true">${esc(st.pharmacyName||'PharmaCare')}</h2>
@@ -202,8 +236,8 @@ function customersPage(editId=''){const e=cache.customers.find(c=>c.id===editId)
  ${editId?`<section class="form-card"><h2>Purchase history</h2><table><thead><tr><th>Invoice</th><th>Date</th><th>Customer name on sale</th><th>Total</th></tr></thead><tbody>${cache.sales.filter(s=>s.customerId===editId||s.customerName===e.name).map(s=>`<tr><td>${esc(String(s.id).slice(0,8))}</td><td>${fmtDate(s.createdAt)}</td><td>${esc(s.customerName)}</td><td>${money(s.total)}</td></tr>`).join('')||'<tr><td colspan="4">No purchase yet</td></tr>'}</tbody></table></section>`:''}`);
  const render=()=>{const q=$('#custSearch').value.toLowerCase();$('#custRows').innerHTML=cache.customers.filter(c=>[c.name,c.phone,c.email].join(' ').toLowerCase().includes(q)).map(c=>{const ss=cache.sales.filter(s=>s.customerId===c.id||s.customerName===c.name);return `<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td>${esc(c.address)}</td><td>${ss.length}</td><td>${money(ss.reduce((a,s)=>a+Number(s.total||0),0))}</td><td><button data-edit="${c.id}">Edit</button> <button data-del="${c.id}">Delete</button></td></tr>`;}).join('')||'<tr><td colspan="7">No customer found</td></tr>';
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>customersPage(b.dataset.edit));
-  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await deleteDoc(doc(db,'customers',b.dataset.del));cache.customers=cache.customers.filter(c=>c.id!==b.dataset.del);customersPage();});};
- render();$('#custSearch').oninput=render;
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const gone=cache.customers.find(c=>c.id===b.dataset.del);cache.customers=cache.customers.filter(c=>c.id!==b.dataset.del);render();deleteDoc(doc(db,'customers',b.dataset.del)).catch(()=>{cache.customers.push(gone);render();alert('Could not delete. Check your connection and try again.');});});};
+ render();$('#custSearch').oninput=debounce(render);
  $('#custForm').onsubmit=async ev=>{ev.preventDefault();const f=new FormData(ev.target),o={name:f.get('name'),phone:f.get('phone'),email:f.get('email'),address:f.get('address')};
   if(editId){await updateDoc(doc(db,'customers',editId),o);Object.assign(e,o);}else{const r=await addDoc(collection(db,'customers'),{...o,createdAt:serverTimestamp()});cache.customers.push({id:r.id,...o});}
   logActivity(editId?'Customer updated':'Customer added',o.name);customersPage();};}
@@ -218,9 +252,9 @@ function suppliersPage(editId=''){const e=cache.suppliers.find(c=>c.id===editId)
  <table><thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th><th>Address</th><th>Status</th><th>Actions</th></tr></thead><tbody id="supRows"></tbody></table></section>`);
  const render=()=>{const q=$('#supSearch').value.toLowerCase();$('#supRows').innerHTML=cache.suppliers.filter(c=>[c.name,c.contactPerson,c.contact,c.phone,c.email].join(' ').toLowerCase().includes(q)).map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.contactPerson||c.contact)}</td><td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td>${esc(c.address)}</td><td>${c.isActive===false?'Inactive':'Active'}</td><td><button data-edit="${c.id}">Edit</button> <button data-deact="${c.id}">${c.isActive===false?'Activate':'Deactivate'}</button> <button data-del="${c.id}">Delete</button></td></tr>`).join('')||'<tr><td colspan="7">No supplier found</td></tr>';
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>suppliersPage(b.dataset.edit));
-  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await deleteDoc(doc(db,'suppliers',b.dataset.del));cache.suppliers=cache.suppliers.filter(c=>c.id!==b.dataset.del);suppliersPage();});
-  document.querySelectorAll('[data-deact]').forEach(b=>b.onclick=async()=>{const c=cache.suppliers.find(x=>x.id===b.dataset.deact);c.isActive=c.isActive===false;await updateDoc(doc(db,'suppliers',c.id),{isActive:c.isActive});suppliersPage();});};
- render();$('#supSearch').oninput=render;
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const gone=cache.suppliers.find(c=>c.id===b.dataset.del);cache.suppliers=cache.suppliers.filter(c=>c.id!==b.dataset.del);render();deleteDoc(doc(db,'suppliers',b.dataset.del)).catch(()=>{cache.suppliers.push(gone);render();alert('Could not delete. Check your connection and try again.');});});
+  document.querySelectorAll('[data-deact]').forEach(b=>b.onclick=()=>{const c=cache.suppliers.find(x=>x.id===b.dataset.deact);c.isActive=c.isActive===false;render();updateDoc(doc(db,'suppliers',c.id),{isActive:c.isActive}).catch(()=>{c.isActive=!c.isActive;render();});});};
+ render();$('#supSearch').oninput=debounce(render);
  $('#supForm').onsubmit=async ev=>{ev.preventDefault();const f=new FormData(ev.target),o={name:f.get('name'),contactPerson:f.get('contactPerson'),contact:f.get('contactPerson'),phone:f.get('phone'),email:f.get('email'),address:f.get('address')};
   if(editId){await updateDoc(doc(db,'suppliers',editId),o);Object.assign(e,o);}else{o.isActive=true;const r=await addDoc(collection(db,'suppliers'),{...o,createdAt:serverTimestamp()});cache.suppliers.push({id:r.id,...o});}
   logActivity(editId?'Supplier updated':'Supplier added',o.name);suppliersPage();};}
@@ -228,16 +262,17 @@ function wallet(){const methods=['Cash','Card','Easypaisa','JazzCash','Mobile'];
  shell('Wallet',`<section class="card-grid">${methods.map(m=>{const rows=cache.payments.filter(p=>p.method===m);
   return `<div class="card">${m}<strong>${money(rows.reduce((s,p)=>s+Number(p.amount||0),0))}</strong><small>${rows.length} payments</small></div>`;}).join('')}</section>
  <section class="form-card"><h2>Recent payments</h2><table><thead><tr><th>Customer</th><th>Method</th><th>Amount</th><th>Date</th></tr></thead><tbody>
- ${cache.payments.map(p=>`<tr><td>${esc(p.customerName||'Walk-in')}</td><td>${esc(p.method)}</td><td>${money(p.amount)}</td><td>${fmtDate(p.createdAt)}</td></tr>`).join('')||'<tr><td colspan="4">No payment yet</td></tr>'}
+ ${cache.payments.slice(0,100).map(p=>`<tr><td>${esc(p.customerName||'Walk-in')}</td><td>${esc(p.method)}</td><td>${money(p.amount)}</td><td>${fmtDate(p.createdAt)}</td></tr>`).join('')||'<tr><td colspan="4">No payment yet</td></tr>'}
  </tbody></table></section>`);}
 function reports(){
- const end=new Date(),start=new Date(Date.now()-29*864e5),iso=d=>d.toISOString().slice(0,10);
+ const end=new Date(),start=new Date(Date.now()-29*864e5),iso=isoLocal;
  shell('Reports',`<section class="form-card"><form id="repForm" class="form-grid">
  <p><label>Start date</label><input type="date" name="start" value="${iso(start)}" required></p>
  <p><label>End date</label><input type="date" name="end" value="${iso(end)}" required></p>
  <p><button class="button">Run reports</button> <button type="button" class="button secondary" onclick="window.print()">Print / save as PDF</button></p></form>
  <p id="exports"></p></section><div id="repBody"></div>`);
- const run=()=>{const f=new FormData($('#repForm')),from=new Date(f.get('start')),to=new Date(f.get('end')+'T23:59:59');
+ const run=()=>{const f=new FormData($('#repForm'));if(f.get('start')&&f.get('end')&&f.get('start')>f.get('end')){$('#repBody').innerHTML='<section class="form-card"><p>Start date must be before the end date.</p></section>';return;}
+  const from=new Date(f.get('start')+'T00:00:00'),to=new Date(f.get('end')+'T23:59:59');
   const inR=x=>{const d=dateOf(x.createdAt);return d&&d>=from&&d<=to;};
   const salesR=cache.sales.filter(inR),purR=cache.purchases.filter(inR);
   const group=(rows,key)=>{const g={};rows.forEach(r=>{const d=dateOf(r.createdAt);if(!d)return;const k=key(d);g[k]=g[k]||{n:0,total:0,cost:0,profit:0};g[k].n++;g[k].total+=Number(r.total||0);g[k].cost+=saleCost(r);g[k].profit+=saleProfit(r);});return Object.entries(g).sort();};
@@ -275,20 +310,21 @@ function inventory(){
  <p><label>Quantity change (+ or -)</label><input type="number" name="change" required></p>
  <p><label>Existing batch (for reductions)</label><select name="existingBatch" id="invBatch"></select></p>
  <p><label>New batch number (for additions)</label><input name="batch"></p>
- <p><label>Manufacturing date (optional)</label><input type="date" name="manufacturing"></p>
- <p><label>Expiry date (optional)</label><input type="date" name="expiry"></p>
+ <p><label>Manufacturing date (optional)</label><input type="date" name="manufacturing" id="invMfg" max="${todayISO()}"></p>
+ <p><label>Expiry date (optional)</label><input type="date" name="expiry" id="invExp"></p>
  <p><label>Reason</label><input name="reason" placeholder="Stock received / damaged / correction"></p>
  <p><button class="button">Save adjustment</button></p></form></section>
  <section class="form-card"><h2>Current inventory</h2><p><label>Search inventory by medicine, SKU, barcode, or batch</label><input id="invSearch" placeholder="Search medicine, SKU, barcode, or batch"></p>
  <div class="table-scroll"><table><thead><tr><th>Medicine</th><th>SKU / barcode</th><th>Batch</th><th>Batch units</th><th>Medicine total</th><th>Unit cost</th><th>Selling price</th><th>Manufactured</th><th>Expires</th><th>Status</th></tr></thead><tbody id="invRows"></tbody></table></div></section>
  <section class="form-card"><h2>Recent stock movements</h2><div class="table-scroll"><table><thead><tr><th>Date</th><th>Medicine</th><th>Type</th><th>Change</th><th>Batch</th><th>Reference</th><th>Reason</th><th>Staff</th></tr></thead><tbody>
- ${cache.inventoryMovements.map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.medicineName)}</td><td>${esc(r.type||'adjustment')}</td><td>${esc(r.change)}</td><td>${esc(r.batch)}</td><td>${esc(r.reference||'')}</td><td>${esc(r.reason)}</td><td>${esc(r.staff)}</td></tr>`).join('')||'<tr><td colspan="8">No stock movement yet</td></tr>'}
+ ${cache.inventoryMovements.slice(0,100).map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.medicineName)}</td><td>${esc(r.type||'adjustment')}</td><td>${esc(r.change)}</td><td>${esc(r.batch)}</td><td>${esc(r.reference||'')}</td><td>${esc(r.reason)}</td><td>${esc(r.staff)}</td></tr>`).join('')||'<tr><td colspan="8">No stock movement yet</td></tr>'}
  </tbody></table></div></section>`);
  const fillBatches=()=>{const m=cache.medicines.find(x=>x.id===$('#invMed').value);$('#invBatch').innerHTML='<option value="">Create new batch for addition</option>'+(m?batchesOf(m).map(b=>`<option value="${esc(b.batchNumber)}">${esc(b.batchNumber||'No batch')} — ${esc(b.quantity)} units, expires ${esc(b.expiryDate||'—')}</option>`).join(''):'');};
- fillBatches();$('#invMed').onchange=fillBatches;
+ fillBatches();$('#invMed').onchange=fillBatches;linkDates($('#invMfg'),$('#invExp'));
  const render=q=>{$('#invRows').innerHTML=cache.medicines.flatMap(m=>batchesOf(m).map(b=>({m,b}))).filter(({m,b})=>[m.name,m.sku,m.barcode,b.batchNumber].join(' ').toLowerCase().includes(q.toLowerCase())).map(({m,b})=>`<tr><td>${esc(m.name)}</td><td>${esc(m.sku)}<br>${esc(m.barcode||'')}</td><td>${esc(b.batchNumber)}</td><td>${esc(b.quantity)}</td><td>${esc(m.quantity)}</td><td>${money(b.unitCost??m.purchasePrice)}</td><td>${money(m.unitPrice)}</td><td>${esc(b.manufacturingDate||'')}</td><td>${esc(b.expiryDate||'')}</td><td>${b.expiryDate&&new Date(b.expiryDate)<new Date()?'Expired':Number(m.quantity)<=Number(m.lowStockThreshold??10)?'Low stock':'In stock'}</td></tr>`).join('')||'<tr><td colspan="10">No medicine found</td></tr>';};
- render('');$('#invSearch').oninput=e=>render(e.target.value);
+ render('');$('#invSearch').oninput=debounce(e=>render(e.target.value));
  $('#invForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),m=cache.medicines.find(x=>x.id===f.get('medicine'));if(!m)return alert('Add a medicine first');
+  const dErr=datePairError(f.get('manufacturing'),f.get('expiry'));if(dErr)return alert(dErr);
   const change=Number(f.get('change')),qty=Math.max(0,Number(m.quantity||0)+change);
   let batches=batchesOf(m).map(b=>({...b}));const batchNo=f.get('batch')||f.get('existingBatch')||m.batchNumber||'';
   let b=batches.find(x=>x.batchNumber===batchNo);
@@ -299,13 +335,13 @@ function inventory(){
   const o={medicineId:m.id,medicineName:m.name,change,type:'adjustment',batch:batchNo,manufacturing:f.get('manufacturing'),expiry:f.get('expiry'),reason:f.get('reason'),reference:'manual',staff:user.email,createdAt:serverTimestamp()};
   const r=await addDoc(collection(db,'inventoryMovements'),o);cache.inventoryMovements.unshift({id:r.id,...o,createdAt:new Date()});
   logActivity('Inventory adjusted',m.name+' '+(change>0?'+':'')+change);inventory();};}
-function purchases(){let lines=[{}];
+function purchases(){let lines=[{manufacturing:todayISO()}];
  const lineRow=(l,x)=>`<tr><td><select data-f="medicineId" data-x="${x}"><option value="">Select medicine</option>${cache.medicines.map(m=>`<option value="${m.id}" ${l.medicineId===m.id?'selected':''}>${esc(m.name)} (purchase ${money(m.purchasePrice)}, selling ${money(m.unitPrice)})</option>`).join('')}</select></td>
  <td><input type="number" min="1" data-f="quantity" data-x="${x}" value="${esc(l.quantity||1)}"></td>
  <td><input type="number" step="0.01" min="0" data-f="unitCost" data-x="${x}" value="${esc(l.unitCost??'')}"></td>
  <td><input data-f="batch" data-x="${x}" value="${esc(l.batch||'')}"></td>
- <td><input type="date" data-f="manufacturing" data-x="${x}" value="${esc(l.manufacturing||'')}"></td>
- <td><input type="date" data-f="expiry" data-x="${x}" value="${esc(l.expiry||'')}"></td>
+ <td><input type="date" data-f="manufacturing" data-x="${x}" max="${todayISO()}" value="${esc(l.manufacturing||'')}"></td>
+ <td><input type="date" data-f="expiry" data-x="${x}" min="${esc(l.manufacturing||'')}" value="${esc(l.expiry||'')}"></td>
  <td><button type="button" data-remove="${x}">Remove</button></td></tr>`;
  shell('Purchases',`<section class="form-card"><h2>Record purchase — Purchase management</h2><form id="purForm">
  <p><label>Supplier</label><select name="supplier" required><option value="">Select supplier</option>${cache.suppliers.filter(s=>s.isActive!==false).map(s=>`<option>${esc(s.name)}</option>`).join('')}</select></p>
@@ -314,18 +350,27 @@ function purchases(){let lines=[{}];
  <p><strong>Total: <span id="purTotal">${money(0)}</span></strong></p>
  <p><button class="button">Record purchase</button></p></form></section>
  <section class="form-card"><h2>Recent purchases</h2><div class="table-scroll"><table><thead><tr><th>Purchase</th><th>Supplier</th><th>Recorded by</th><th>Line items</th><th>Date</th><th>Total</th></tr></thead><tbody>
- ${cache.purchases.map(r=>`<tr><td>${esc(String(r.id).slice(0,8))}</td><td>${esc(r.supplier)}</td><td>${esc(r.recordedBy)}</td><td>${esc((r.items||[{medicineName:r.medicineName,quantity:r.quantity}]).map(i=>i.medicineName+' x'+i.quantity).join(', '))}</td><td>${fmtDate(r.createdAt)}</td><td>${money(r.total)}</td></tr>`).join('')||'<tr><td colspan="6">No purchase yet</td></tr>'}
+ ${cache.purchases.slice(0,100).map(r=>`<tr><td>${esc(String(r.id).slice(0,8))}</td><td>${esc(r.supplier)}</td><td>${esc(r.recordedBy)}</td><td>${esc((r.items||[{medicineName:r.medicineName,quantity:r.quantity}]).map(i=>i.medicineName+' x'+i.quantity).join(', '))}</td><td>${fmtDate(r.createdAt)}</td><td>${money(r.total)}</td></tr>`).join('')||'<tr><td colspan="6">No purchase yet</td></tr>'}
  </tbody></table></div></section>`);
+ const total=()=>{$('#purTotal').textContent=money(lines.reduce((a,l)=>a+Number(l.quantity||1)*Number(l.unitCost||0),0));};
+ const syncLine=el=>{const l=lines[el.dataset.x];if(!l)return;l[el.dataset.f]=el.value;
+  if(el.dataset.f==='medicineId'){const m=cache.medicines.find(x=>x.id===el.value);
+   if(m&&!l.unitCost){l.unitCost=m.purchasePrice;const c=document.querySelector(`[data-f="unitCost"][data-x="${el.dataset.x}"]`);if(c)c.value=m.purchasePrice;}}
+  if(el.dataset.f==='manufacturing'){const x=document.querySelector(`[data-f="expiry"][data-x="${el.dataset.x}"]`);if(x)x.min=el.value||'';}
+  if(el.dataset.f==='expiry'){const x=document.querySelector(`[data-f="manufacturing"][data-x="${el.dataset.x}"]`);if(x)x.max=el.value||todayISO();}
+  total();};
  const draw=()=>{$('#purLines').innerHTML=lines.map(lineRow).join('');
-  document.querySelectorAll('[data-f]').forEach(el=>el.onchange=()=>{const l=lines[el.dataset.x];l[el.dataset.f]=el.value;
-   if(el.dataset.f==='medicineId'){const m=cache.medicines.find(x=>x.id===el.value);if(m&&!l.unitCost)l.unitCost=m.purchasePrice;}
-   $('#purTotal').textContent=money(lines.reduce((a,l)=>a+Number(l.quantity||1)*Number(l.unitCost||0),0));draw();});
-  document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{lines.splice(b.dataset.remove,1);if(!lines.length)lines=[{}];draw();});
-  $('#purTotal').textContent=money(lines.reduce((a,l)=>a+Number(l.quantity||1)*Number(l.unitCost||0),0));};
- draw();$('#addLine').onclick=()=>{lines.push({});draw();};
+  // Update state on input WITHOUT re-rendering: re-rendering closed the
+  // date picker and made every click feel slow.
+  document.querySelectorAll('[data-f]').forEach(el=>{el.addEventListener('input',()=>syncLine(el));el.addEventListener('change',()=>syncLine(el));});
+  document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{lines.splice(b.dataset.remove,1);if(!lines.length)lines=[{manufacturing:todayISO()}];draw();});
+  total();};
+ draw();$('#addLine').onclick=()=>{lines.push({manufacturing:todayISO()});draw();const rows=document.querySelectorAll('#purLines [data-f="medicineId"]');rows[rows.length-1]?.focus();};
  $('#purForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);
   const items=lines.filter(l=>l.medicineId).map(l=>{const m=cache.medicines.find(x=>x.id===l.medicineId);return{medicineId:l.medicineId,medicineName:m.name,quantity:Number(l.quantity||1),unitCost:Number(l.unitCost||0),batch:l.batch||'',manufacturing:l.manufacturing||'',expiry:l.expiry||'',lineTotal:Number(l.quantity||1)*Number(l.unitCost||0)};});
   if(!items.length)return alert('Add at least one medicine line');
+  for(const i of items){const dErr=datePairError(i.manufacturing,i.expiry);if(dErr)return alert(i.medicineName+': '+dErr);}
+  const btn=e.target.querySelector('button:not([type=button])');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   const total=items.reduce((a,i)=>a+i.lineTotal,0);
   const o={supplier:f.get('supplier'),items,medicineName:items[0].medicineName,quantity:items.reduce((a,i)=>a+i.quantity,0),unitCost:items[0].unitCost,total,recordedBy:user.email,createdAt:serverTimestamp()};
   const r=await addDoc(collection(db,'purchases'),o);cache.purchases.unshift({id:r.id,...o,createdAt:new Date()});
@@ -359,7 +404,7 @@ function usersPage(editId=''){const e=cache.teamMembers.find(r=>r.id===editId)||
  ${cache.teamMembers.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.role)}</td><td>${esc(r.status||'Active')}</td><td>${fmtDate(r.createdAt)}</td><td><button data-edit="${r.id}">Edit</button> <button data-del="${r.id}">Remove</button></td></tr>`).join('')}
  </tbody></table></section>`);
  document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>usersPage(b.dataset.edit));
- document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await deleteDoc(doc(db,'teamMembers',b.dataset.del));cache.teamMembers=cache.teamMembers.filter(r=>r.id!==b.dataset.del);usersPage();});
+ document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const gone=cache.teamMembers.find(r=>r.id===b.dataset.del);cache.teamMembers=cache.teamMembers.filter(r=>r.id!==b.dataset.del);usersPage();deleteDoc(doc(db,'teamMembers',b.dataset.del)).catch(()=>{cache.teamMembers.push(gone);usersPage();alert('Could not remove. Check your connection and try again.');});});
  $('#teamForm').onsubmit=async ev=>{ev.preventDefault();const f=new FormData(ev.target);const err=emailError(f.get('email'));if(err)return alert(err);
   const o={name:f.get('name'),email:String(f.get('email')).trim().toLowerCase(),role:f.get('role'),status:f.get('status')};
   if(editId){await updateDoc(doc(db,'teamMembers',editId),o);Object.assign(e,o);}
@@ -387,8 +432,8 @@ function activityPage(){
  shell('Activity log',`<section class="form-card"><p><label>Search activity</label><input id="actSearch" placeholder="Action, details, or staff…"></p>
  <table><thead><tr><th>Date and time</th><th>Action</th><th>Record</th><th>Details</th><th>Staff member</th></tr></thead><tbody id="actRows"></tbody></table></section>`);
  const render=()=>{const q=$('#actSearch').value.toLowerCase();
-  $('#actRows').innerHTML=cache.activityLogs.filter(r=>[r.action,r.details,r.staff].join(' ').toLowerCase().includes(q)).map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.action)}</td><td>${esc(r.record||'')}</td><td>${esc(r.details)}</td><td>${esc(r.staff)}</td></tr>`).join('')||'<tr><td colspan="5">No activity yet</td></tr>';};
- render();$('#actSearch').oninput=render;}
+  $('#actRows').innerHTML=cache.activityLogs.slice(0,300).filter(r=>[r.action,r.details,r.staff].join(' ').toLowerCase().includes(q)).map(r=>`<tr><td>${fmtDate(r.createdAt)}</td><td>${esc(r.action)}</td><td>${esc(r.record||'')}</td><td>${esc(r.details)}</td><td>${esc(r.staff)}</td></tr>`).join('')||'<tr><td colspan="5">No activity yet</td></tr>';};
+ render();$('#actSearch').oninput=debounce(render);}
 function changePasswordPage(){
  shell('Change password',`<section class="form-card"><h2>Set a new password</h2><form id="pwForm">
  <p><label>Current password</label><input type="password" name="current" required></p>
@@ -416,4 +461,5 @@ function route(){const h=location.hash||'#/dashboard';
  else page(dashboard);}
 $('#logoutBtn').onclick=async()=>{cacheLoaded=false;cacheAt=0;Object.keys(cache).forEach(k=>cache[k]=[]);await signOut(auth);location.hash='#/login';};
 addEventListener('hashchange',route);
+document.querySelectorAll('#nav a').forEach(a=>a.addEventListener('click',()=>{document.querySelectorAll('#nav a').forEach(x=>x.classList.toggle('active',x===a));}));
 onAuthStateChanged(auth,u=>{user=u;route();});

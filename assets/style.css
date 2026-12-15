@@ -795,3 +795,12 @@ body.app-body .navigation a.active { border-color: rgba(119,168,162,.15); }
 
 .auth-card form button{margin-top:.65rem}
 .auth-card .google-btn{margin-top:.85rem;display:flex;align-items:center;justify-content:center;gap:.6rem;width:100%}
+
+/* Instant-feel fixes: purchase lines fit without sideways scroll,
+   date fields fully visible, disabled buttons clear. */
+.form-card:has(.line-items){max-width:none}
+.line-items{min-width:0}
+.line-items input[type="date"]{min-width:158px}
+.line-items td{padding:.5rem .45rem}
+button:disabled{opacity:.6;cursor:wait}
+.navigation a{cursor:pointer}
